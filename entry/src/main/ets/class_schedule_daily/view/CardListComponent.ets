@@ -52,7 +52,7 @@ export struct CardListComponent {
               .onClick(() => {
                 postCardAction(this, {
                   action: 'message',
-                  params: { msgTest: 'messageEvent' }
+                  params: { msgTest: 'schedule' }
                 });
               })
           }
