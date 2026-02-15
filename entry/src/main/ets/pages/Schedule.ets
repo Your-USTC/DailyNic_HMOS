@@ -3,19 +3,11 @@ import * as tools from '../utils/tools';
 import scheduleManager, { areClassAttributesEqual } from '../utils/TimeTable';
 import { mediaquery, PopoverDialog, Popup, window } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
-import { deviceInfo } from '@kit.BasicServicesKit';
 import * as ScheduleSources from '../constants/ScheduleSources';
 import BackgroundImage from '../view/BgImageManager';
 import { classAttribute } from '../constants/ScheduleSources';
 import { weekTranslate } from '../utils/tools';
 
-@Builder
-export function ScheduleBuilder(name: string, param?: number) {
-  if (param)
-    Schedule({ screenHeight: param });
-  else
-    Schedule();
-}
 
 @Entry
 @Component
@@ -27,6 +19,8 @@ struct Schedule {
    * 以下是监听屏幕旋转
    */
   readonly criticalHeight: number = 1500;    // 紧凑模式临界值
+  @State isLandscape: boolean = false;
+  @State screenWidth: number = 0;
   @State screenHeight: number = 0;
   private portraitListener: mediaquery.MediaQueryListener = this.getUIContext().getMediaQuery().matchMediaSync('(orientation: landscape)');
   onPortrait(mediaQueryResult: mediaquery.MediaQueryResult) {
@@ -38,8 +32,15 @@ struct Schedule {
         windowClass = data;
         try {
           //Get window properties
-          let properties = windowClass.getWindowProperties();          let rect = properties.windowRect;
+          let properties = windowClass.getWindowProperties();
+          let rect = properties.windowRect;
+          this.screenWidth = rect.width;
           this.screenHeight = rect.height;
+          if (rect.width > rect.height) { // 横屏
+            this.isLandscape = true;
+          } else { // 竖屏
+            this.isLandscape = false;
+          }
           //rect.width: Window Width, rect.height: Window height
         } catch (exception) {
           console.error('Failed to obtain the window properties. Cause: ' + JSON.stringify(exception));
@@ -269,7 +270,6 @@ struct Schedule {
           Image($r('app.media.questionmark_circle'))
             .height(24)
             .width(24)
-            .draggable(false)
         }
         .width(42)
         .height(42)
@@ -283,7 +283,6 @@ struct Schedule {
           Image($r('app.media.close'))
             .height(24)
             .width(24)
-            .draggable(false)
         }
         .width(42)
         .height(42)
@@ -299,7 +298,6 @@ struct Schedule {
             Column() {
               Image($r('app.media.no_conflict_class'))
                 .height(120)
-                .draggable(false)
               Text($r('app.string.no_conflict_class'))
                 .fontSize(18)
             }
@@ -426,337 +424,381 @@ struct Schedule {
     }
   }
 
-  pathStack: NavPathStack = new NavPathStack();
-  build() {
-    NavDestination() {
-      Column() {
-        /**
-         * Header
-         */
-        Column() {
-          Row() {
-            Image($r('app.media.close'))
-              .padding({ left: 12 })
-              .height(22)
-              .draggable(false)
-              .onClick(() => {
-                if (deviceInfo.deviceType === "phone") {
-                  this.getUIContext().getRouter().back();
-                } else {
-                  this.pathStack.pop();
-                }
-              })
+  onPageShow(): void {
+    const currentTime: Date = new Date();
+    const routerParams = this.getUIContext().getRouter().getParams() as ScheduleSources.obtainedData;
+    if (routerParams != undefined)
+      scheduleManager.refreshParsedSchedule(routerParams);
+    scheduleManager.getFormattedSchedule();
+    this.termStart = scheduleManager.termStart;
+    this.weekDisplayed = scheduleManager.weekDisplayed;
+    this.weekStart = scheduleManager.weekStart;
+    this.weekEnd = scheduleManager.weekEnd;
+    this.sepConflictClass();
+    let tong: boolean[][] = [];
+    for (let i = 0; i < 7; i++) {
+      tong[i] = [];
+      for(let j = 0; j < 14; j++) {
+        tong[i].push(false);
+      }
+    }
+  }
 
-            Badge({ count: this.conflictSchedule.length, style: { badgeSize: 14, badgeColor: '#FA2A2D' } }) {
-              Image($r('app.media.pile'))
-                .height(22)
-                .width(22)
-                .draggable(false)
-                .margin({ left: 12 })
-                .bindSheet($$this.showConflictClass, this.ConflictClass(), {
-                  detents: [SheetSize.LARGE, SheetSize.MEDIUM],
-                  preferType: SheetType.POPUP,
-                  backgroundColor: '#00d00721',
-                  blurStyle: BlurStyle.Regular,
-                  showClose: false,
-                  enableOutsideInteractive: false,
-                  enableFloatingDragBar: true,
-                  mode: SheetMode.OVERLAY
-                })
-            }
-            .height(22)
-            .width(34)
+  aboutToAppear(): void {
+    this.portraitListener.on('change', (mediaQueryResult: mediaquery.MediaQueryResult) => {
+      this.onPortrait(mediaQueryResult)
+    }); // 开启监听屏幕旋转
+  }
+
+  aboutToDisappear(): void {
+    this.portraitListener.off('change'); // 关闭监听屏幕旋转，防止内存泄露
+  }
+
+  build() {
+    Column() {
+      /**
+       * Header
+       */
+      Column() {
+        Row() {
+          Image($r('app.media.close'))
             .padding({ left: 12 })
+            .height(22)
+            .draggable(false)
             .onClick(() => {
-              this.showConflictClass = true;
+              this.getUIContext().getRouter().back();
             })
 
-            Text($r('app.string.local_schedule'))
-              .fontSize(18)
-              .fontColor($r('app.color.normal_text'))
-              .height(48)
-              .layoutWeight(1)
-              .textAlign(TextAlign.Center)
-              .bindSheet($$this.showSheet, this.ClassDetailDialog(), {
-                // 如果与 gridItem 绑定，会弹出很多个！
-                detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-                preferType: SheetType.CENTER,
-                showClose: false,
-                scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          Badge({ count: this.conflictSchedule.length, style: { badgeSize: 14, badgeColor: '#FA2A2D' } }) {
+            Image($r('app.media.pile'))
+              .height(22)
+              .width(22)
+              .draggable(false)
+              .margin({ left: 12 })
+              .bindSheet($$this.showConflictClass, this.ConflictClass(), {
+                detents: [SheetSize.LARGE, SheetSize.MEDIUM],
+                preferType: SheetType.POPUP,
                 backgroundColor: '#00d00721',
                 blurStyle: BlurStyle.Regular,
-                onAppear: () => {
-                  this.showColorHint = scheduleManager.showColorHint;
-                },
-                onWillDismiss: ((DismissSheetAction: DismissSheetAction) => {
-                  this.classInfo.weekOfTerm = [...this.weekOfTerm];
-                  if (this.rectifyTimeSpan[0] > this.rectifyTimeSpan[1]) {
-                    let swapTemp = this.rectifyTimeSpan[0];
-                    this.rectifyTimeSpan[0] = this.rectifyTimeSpan[1];
-                    this.rectifyTimeSpan[1] = swapTemp;
-                  }
-                  this.classInfo.timeSpan = tools.getContArray([this.rectifyTimeSpan]) as number[];
-                  if (!areClassAttributesEqual(this.oriClassInfo, this.classInfo)) {
-                    this.getUIContext().showAlertDialog({
-                      title: $r('app.string.unsaved_change'),
-                      message: $r('app.string.back_to_schedule_or_not'),
-                      autoCancel: true,
-                      alignment: DialogAlignment.Center,
-                      gridCount: 4,
-                      primaryButton: {
-                        value: $r('app.string.cancel'),
-                        action: () => {
-                        }
-                      },
-                      secondaryButton: {
-                        enabled: true,
-                        defaultFocus: true,
-                        style: DialogButtonStyle.HIGHLIGHT,
-                        value: $r('app.string.ok'),
-                        action: () => {
-                          DismissSheetAction.dismiss();
-                        }
-                      },
-                      cancel: () => {
-                      },
-                      onWillDismiss: (dismissDialogAction: DismissDialogAction) => {
-                        if (dismissDialogAction.reason === DismissReason.PRESS_BACK) {
-                          dismissDialogAction.dismiss();
-                        }
-                        if (dismissDialogAction.reason === DismissReason.TOUCH_OUTSIDE) {
-                          dismissDialogAction.dismiss();
-                        }
-                      }
-                    });
-                  } else {
-                    DismissSheetAction.dismiss();
-                  }
-                })
-              })
-
-            Image($r('app.media.plus_square'))
-              .padding({ right: 12 })
-              .height(22)
-              .draggable(false)
-              .onClick(() => {
-                this.checkBoxGroup = (this.checkBoxGroup + 1) % 2;
-                this.isChangeSchedule = false;
-                this.oriClassInfo = {
-                  name: '计算机程序设计',
-                  teacher: '李卫海',
-                  location: '3A212',
-                  id: 'CS1003.H2',
-                  weekOfTerm: tools.getContArray([[2, 4], [6, 10], [14, 16]]) as number[],
-                  timeSpan: [6, 7],
-                  dayOfWeek: 0,
-                  color: tools.colorSet[tools.getRandomInt(0, tools.colorSetLen - 1)],
-                  priority: 5
-                };
-                this.classInfo = {
-                  name: '计算机程序设计',
-                  teacher: '李卫海',
-                  location: '3A212',
-                  id: 'CS1003.H2',
-                  weekOfTerm: tools.getContArray([[2, 4], [6, 10], [14, 16]]) as number[],
-                  timeSpan: [6, 7],
-                  dayOfWeek: 0,
-                  color: tools.colorSet[tools.getRandomInt(0, tools.colorSetLen - 1)],
-                  priority: 5
-                };
-                this.classColor = this.oriClassInfo.color;
-                this.rectifyWeekOfTerm = [true, false, true, true, true, false, true, true, true, true, true,
-                  false, false, false, true, true, true, false, false, false, false];
-                this.rectifyTimeSpan = [6, 7];
-                this.showSheet = true;
-              })
-
-            Image($r('app.media.get'))
-              .padding({ right: 12 })
-              .height(22)
-              .draggable(false)
-              .onClick(() => {
-                this.getUIContext().getRouter().pushUrl({
-                  url: 'pages/GetSchedule',
-                  params: {
-                    title: $r('app.string.online_schedule'),
-                    url: 'https://jw.ustc.edu.cn/for-std/course-table'
-                  }
-                }).catch((err: Error) => {
-                  console.error(`Router ERROR: [${err.name}] ${err.message}`)
-                })
+                showClose: false,
+                enableOutsideInteractive: false,
+                enableFloatingDragBar: true,
+                mode: SheetMode.OVERLAY
               })
           }
-          .width('100%')
-          .backgroundColor(BackgroundImage.showImage ? undefined : $r('app.color.shaded_background'))
-          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
-
-          /**
-           * 周数信息与翻页
-           */
-          Row() {
-            Text(tools.timestampToDateTime(this.weekStart) + ' ~ ' + tools.timestampToDateTime(this.weekEnd))
-              .id('week_of_term_span')
-              .fontWeight(FontWeight.Bold)
-              .fontSize(14)
-
-            Blank()
-
-            Image(this.weekDisplayed == 1 ? $r('app.media.arrow_left_circle_unavailable') :
-              $r('app.media.arrow_left_circle'))
-              .height(18)
-              .width(40)
-              .objectFit(ImageFit.Contain)
-              .draggable(false)
-              .onClick(() => {
-                if (this.weekDisplayed > 1) {
-                  this.weekDisplayed--;
-                  this.weekStart -= 604800000;
-                  this.weekEnd -= 604800000;
-                  this.sepConflictClass();
-                }
-              })
-
-            Text($r('app.string.week_of_term_no_d', this.weekDisplayed))
-              .id('week_of_term_no')
-              .fontWeight(FontWeight.Bold)
-              .fontSize(14)
-
-            Image(this.weekDisplayed == 20 ? $r('app.media.arrow_right_circle_unavailable') :
-              $r('app.media.arrow_right_circle'))
-              .height(18)
-              .width(40)
-              .objectFit(ImageFit.Contain)
-              .draggable(false)
-              .onClick(() => {
-                if (this.weekDisplayed < 20) {
-                  this.weekDisplayed++;
-                  this.weekStart += 604800000;
-                  this.weekEnd += 604800000;
-                  this.sepConflictClass();
-                }
-              })
-          }
-          .width('100%')
-          .height(30)
-          .padding({ left: 15, right: 5 })
-          .justifyContent(FlexAlign.Center)
-          .border({
-            width: { bottom: 1 },
-            color: $r('app.color.grid_border')
+          .height(22)
+          .width(34)
+          .padding({ left: 12 })
+          .onClick(() => {
+            this.showConflictClass = true;
           })
 
-          // 星期几
-          Row() {
-            Text(this.weekDisplayed === scheduleManager.weekDisplayed ? $r('app.string.class_span') :
-              $r('app.string.back_to_current_week'))
-              .fontWeight(FontWeight.Bold)
-              .fontSize(12)
-              .height('100%')
-              .textAlign(TextAlign.Center)
-              .layoutWeight(1)
-              .border({
-                width: { right: 1 },
-                color: $r('app.color.grid_border')
-              })
-              .onClick(() => {
-                if (this.weekDisplayed !== scheduleManager.weekDisplayed) {
-                  this.weekDisplayed = scheduleManager.weekDisplayed;
-                  this.weekStart = scheduleManager.weekStart;
-                  this.weekEnd = scheduleManager.weekEnd;
-                  this.sepConflictClass();
+          Text($r('app.string.local_schedule'))
+            .fontSize(18)
+            .fontColor($r('app.color.normal_text'))
+            .height(48)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .bindSheet($$this.showSheet, this.ClassDetailDialog(), {
+              // 如果与 gridItem 绑定，会弹出很多个！
+              detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+              preferType: SheetType.CENTER,
+              showClose: false,
+              scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+              backgroundColor: '#00d00721',
+              blurStyle: BlurStyle.Regular,
+              onAppear: () => {
+                this.showColorHint = scheduleManager.showColorHint;
+              },
+              onWillDismiss: ((DismissSheetAction: DismissSheetAction) => {
+                this.classInfo.weekOfTerm = [...this.weekOfTerm];
+                if (this.rectifyTimeSpan[0] > this.rectifyTimeSpan[1]) {
+                  let swapTemp = this.rectifyTimeSpan[0];
+                  this.rectifyTimeSpan[0] = this.rectifyTimeSpan[1];
+                  this.rectifyTimeSpan[1] = swapTemp;
+                }
+                this.classInfo.timeSpan = tools.getContArray([this.rectifyTimeSpan]) as number[];
+                if (!areClassAttributesEqual(this.oriClassInfo, this.classInfo)) {
+                  this.getUIContext().showAlertDialog({
+                    title: $r('app.string.unsaved_change'),
+                    message: $r('app.string.back_to_schedule_or_not'),
+                    autoCancel: true,
+                    alignment: DialogAlignment.Center,
+                    gridCount: 4,
+                    primaryButton: {
+                      value: $r('app.string.cancel'),
+                      action: () => {
+                      }
+                    },
+                    secondaryButton: {
+                      enabled: true,
+                      defaultFocus: true,
+                      style: DialogButtonStyle.HIGHLIGHT,
+                      value: $r('app.string.ok'),
+                      action: () => {
+                        DismissSheetAction.dismiss();
+                      }
+                    },
+                    cancel: () => {
+                    },
+                    onWillDismiss: (dismissDialogAction: DismissDialogAction) => {
+                      if (dismissDialogAction.reason === DismissReason.PRESS_BACK) {
+                        dismissDialogAction.dismiss();
+                      }
+                      if (dismissDialogAction.reason === DismissReason.TOUCH_OUTSIDE) {
+                        dismissDialogAction.dismiss();
+                      }
+                    }
+                  });
+                } else {
+                  DismissSheetAction.dismiss();
                 }
               })
-            Text(tools.weekTranslate[6])
+            })
+
+          Image($r('app.media.plus_square'))
+            .padding({ right: 12 })
+            .height(22)
+            .draggable(false)
+            .onClick(() => {
+              this.checkBoxGroup = (this.checkBoxGroup + 1) % 2;
+              this.isChangeSchedule = false;
+              this.oriClassInfo = {
+                name: '计算机程序设计',
+                teacher: '李卫海',
+                location: '3A212',
+                id: 'CS1003.H2',
+                weekOfTerm: tools.getContArray([[2, 4], [6, 10], [14, 16]]) as number[],
+                timeSpan: [6, 7],
+                dayOfWeek: 0,
+                color: tools.colorSet[tools.getRandomInt(0, tools.colorSetLen - 1)],
+                priority: 5
+              };
+              this.classInfo = {
+                name: '计算机程序设计',
+                teacher: '李卫海',
+                location: '3A212',
+                id: 'CS1003.H2',
+                weekOfTerm: tools.getContArray([[2, 4], [6, 10], [14, 16]]) as number[],
+                timeSpan: [6, 7],
+                dayOfWeek: 0,
+                color: tools.colorSet[tools.getRandomInt(0, tools.colorSetLen - 1)],
+                priority: 5
+              };
+              this.classColor = this.oriClassInfo.color;
+              this.rectifyWeekOfTerm = [true, false, true, true, true, false, true, true, true, true, true,
+                false, false, false, true, true, true, false, false, false, false];
+              this.rectifyTimeSpan = [6, 7];
+              this.showSheet = true;
+            })
+
+          Image($r('app.media.get'))
+            .padding({ right: 12 })
+            .height(22)
+            .draggable(false)
+            .onClick(() => {
+              this.getUIContext().getRouter().pushUrl({
+                url: 'pages/GetSchedule',
+                params: { title: $r('app.string.online_schedule'), url: 'https://jw.ustc.edu.cn/for-std/course-table' }
+              }).catch((err: Error) => {
+                console.error(`Router ERROR: [${err.name}] ${err.message}`)
+              })
+            })
+        }
+        .width('100%')
+        .backgroundColor(BackgroundImage.showImage ? undefined : $r('app.color.shaded_background'))
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
+
+        /**
+         * 周数信息与翻页
+         */
+        Row() {
+          Text(tools.timestampToDateTime(this.weekStart) + ' ~ ' + tools.timestampToDateTime(this.weekEnd))
+            .id('week_of_term_span')
+            .fontWeight(FontWeight.Bold)
+            .fontSize(14)
+
+          Blank()
+
+          Image(this.weekDisplayed == 1 ? $r('app.media.arrow_left_circle_unavailable') :
+            $r('app.media.arrow_left_circle'))
+            .height(18)
+            .width(40)
+            .objectFit(ImageFit.Contain)
+            .draggable(false)
+            .onClick(() => {
+              if (this.weekDisplayed > 1) {
+                this.weekDisplayed--;
+                this.weekStart -= 604800000;
+                this.weekEnd -= 604800000;
+                this.sepConflictClass();
+              }
+            })
+
+          Text($r('app.string.week_of_term_no_d', this.weekDisplayed))
+            .id('week_of_term_no')
+            .fontWeight(FontWeight.Bold)
+            .fontSize(14)
+
+          Image(this.weekDisplayed == 20 ? $r('app.media.arrow_right_circle_unavailable') :
+            $r('app.media.arrow_right_circle'))
+            .height(18)
+            .width(40)
+            .objectFit(ImageFit.Contain)
+            .draggable(false)
+            .onClick(() => {
+              if (this.weekDisplayed < 20) {
+                this.weekDisplayed++;
+                this.weekStart += 604800000;
+                this.weekEnd += 604800000;
+                this.sepConflictClass();
+              }
+            })
+        }
+        .width('100%')
+        .height(30)
+        .padding({ left: 15, right: 5 })
+        .justifyContent(FlexAlign.Center)
+        .border({
+          width: { bottom: 1 },
+          color: $r('app.color.grid_border')
+        })
+
+        // 星期几
+        Row() {
+          Text(this.weekDisplayed === scheduleManager.weekDisplayed ? $r('app.string.class_span') : $r('app.string.back_to_current_week'))
+            .fontWeight(FontWeight.Bold)
+            .fontSize(12)
+            .height('100%')
+            .textAlign(TextAlign.Center)
+            .layoutWeight(1)
+            .border({
+              width: { right: 1 },
+              color: $r('app.color.grid_border')
+            })
+            .onClick(() => {
+              if (this.weekDisplayed !== scheduleManager.weekDisplayed) {
+                this.weekDisplayed = scheduleManager.weekDisplayed;
+                this.weekStart = scheduleManager.weekStart;
+                this.weekEnd = scheduleManager.weekEnd;
+                this.sepConflictClass();
+              }
+            })
+          Text(tools.weekTranslate[6])
+            .fontWeight(FontWeight.Bold)
+            .fontSize(12)
+            .textAlign(TextAlign.Center)
+            .height('100%')
+            .layoutWeight(1)
+          ForEach(tools.getContArray([[3, 8]]), (item: number) => {
+            Text(tools.weekTranslate[(item + 4) % 7])
               .fontWeight(FontWeight.Bold)
               .fontSize(12)
               .textAlign(TextAlign.Center)
               .height('100%')
               .layoutWeight(1)
-            ForEach(tools.getContArray([[3, 8]]), (item: number) => {
-              Text(tools.weekTranslate[(item + 4) % 7])
-                .fontWeight(FontWeight.Bold)
-                .fontSize(12)
-                .textAlign(TextAlign.Center)
-                .height('100%')
-                .layoutWeight(1)
-                .border({
-                  width: { left: 1 },
-                  color: $r('app.color.grid_border')
-                })
-            })
-          }
-          .width('100%')
-          .height(25)
-          .border({
-            width: { bottom: 1 },
-            color: $r('app.color.grid_border')
+              .border({
+                width: { left: 1 },
+                color: $r('app.color.grid_border')
+              })
           })
         }
         .width('100%')
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
-        .backgroundBlurStyle(BackgroundImage.blurLevel)
-        .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : undefined)
-        .opacity(BackgroundImage.opacityLevel)
+        .height(25)
+        .border({
+          width: { bottom: 1 },
+          color: $r('app.color.grid_border')
+        })
+      }
+      .width('100%')
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
+      .backgroundBlurStyle(BackgroundImage.blurLevel)
+      .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.normal_background') : undefined)
+      .opacity(BackgroundImage.opacityLevel)
 
+      /**
+       * 课表
+       */
+      Grid() {
         /**
-         * 课表
+         * 表头
          */
-        Grid() {
-          /**
-           * 表头
-           */
-          GridItem({ style: GridItemStyle.NONE }) {
-            Row() {
-              // 上午、下午、晚上
+        GridItem({ style: GridItemStyle.NONE }) {
+          Row() {
+            // 上午、下午、晚上
+            Column() {
+              Text($r('app.string.morning'))
+                .fontWeight(FontWeight.Bold)
+                .fontSize(14)
+                .layoutWeight(5)
+                .width('100%')
+                .textAlign(TextAlign.Center)
+                .border({
+                  width: { right: 1 },
+                  color: $r('app.color.grid_border')
+                })
+
+              Text($r('app.string.afternoon'))
+                .fontWeight(FontWeight.Bold)
+                .fontSize(14)
+                .layoutWeight(5)
+                .width('100%')
+                .textAlign(TextAlign.Center)
+                .border({
+                  width: { top: 1, right: 1 },
+                  color: $r('app.color.grid_border')
+                })
+
+              Text($r('app.string.evening'))
+                .fontWeight(FontWeight.Bold)
+                .fontSize(14)
+                .layoutWeight(3)
+                .width('100%')
+                .textAlign(TextAlign.Center)
+                .border({
+                  width: { top: 1, right: 1 },
+                  color: $r('app.color.grid_border')
+                })
+            }
+            .layoutWeight(1)
+
+            // 13节课
+            Column() {
               Column() {
-                Text($r('app.string.morning'))
-                  .fontWeight(FontWeight.Bold)
-                  .fontSize(14)
-                  .layoutWeight(5)
-                  .width('100%')
-                  .textAlign(TextAlign.Center)
-                  .border({
-                    width: { right: 1 },
-                    color: $r('app.color.grid_border')
-                  })
+                Text(ScheduleSources.commonClassTime[1][0])
+                  .fontSize('8fp')
+                  .visibility(this.screenHeight < this.criticalHeight ? Visibility.None : Visibility.Visible)
 
-                Text($r('app.string.afternoon'))
+                Text('1')
                   .fontWeight(FontWeight.Bold)
                   .fontSize(14)
-                  .layoutWeight(5)
-                  .width('100%')
-                  .textAlign(TextAlign.Center)
-                  .border({
-                    width: { top: 1, right: 1 },
-                    color: $r('app.color.grid_border')
-                  })
+                  .align(Alignment.Center)
 
-                Text($r('app.string.evening'))
-                  .fontWeight(FontWeight.Bold)
-                  .fontSize(14)
-                  .layoutWeight(3)
-                  .width('100%')
-                  .textAlign(TextAlign.Center)
-                  .border({
-                    width: { top: 1, right: 1 },
-                    color: $r('app.color.grid_border')
-                  })
+                Text(ScheduleSources.commonClassTime[1][1])
+                  .fontSize('8fp')
+                  .visibility(this.screenHeight < this.criticalHeight ? Visibility.None : Visibility.Visible)
               }
+              .width('100%')
               .layoutWeight(1)
+              .justifyContent(FlexAlign.SpaceBetween)
+              .padding({ top: 2, bottom: 2 })
+              .border({
+                width: { right: 1 },
+                color: $r('app.color.grid_border')
+              });
 
-              // 13节课
-              Column() {
+              ForEach(tools.getContArray([[2, 13]]), (item: number) => {
                 Column() {
-                  Text(ScheduleSources.commonClassTime[1][0])
+                  Text(ScheduleSources.commonClassTime[item][0])
                     .fontSize('8fp')
                     .visibility(this.screenHeight < this.criticalHeight ? Visibility.None : Visibility.Visible)
 
-                  Text('1')
+                  Text(item.toString())
                     .fontWeight(FontWeight.Bold)
                     .fontSize(14)
                     .align(Alignment.Center)
 
-                  Text(ScheduleSources.commonClassTime[1][1])
+                  Text(ScheduleSources.commonClassTime[item][1])
                     .fontSize('8fp')
                     .visibility(this.screenHeight < this.criticalHeight ? Visibility.None : Visibility.Visible)
                 }
@@ -765,195 +807,141 @@ struct Schedule {
                 .justifyContent(FlexAlign.SpaceBetween)
                 .padding({ top: 2, bottom: 2 })
                 .border({
-                  width: { right: 1 },
+                  width: { top: 1, right: 1 },
                   color: $r('app.color.grid_border')
                 });
-
-                ForEach(tools.getContArray([[2, 13]]), (item: number) => {
-                  Column() {
-                    Text(ScheduleSources.commonClassTime[item][0])
-                      .fontSize('8fp')
-                      .visibility(this.screenHeight < this.criticalHeight ? Visibility.None : Visibility.Visible)
-
-                    Text(item.toString())
-                      .fontWeight(FontWeight.Bold)
-                      .fontSize(14)
-                      .align(Alignment.Center)
-
-                    Text(ScheduleSources.commonClassTime[item][1])
-                      .fontSize('8fp')
-                      .visibility(this.screenHeight < this.criticalHeight ? Visibility.None : Visibility.Visible)
-                  }
-                  .width('100%')
-                  .layoutWeight(1)
-                  .justifyContent(FlexAlign.SpaceBetween)
-                  .padding({ top: 2, bottom: 2 })
-                  .border({
-                    width: { top: 1, right: 1 },
-                    color: $r('app.color.grid_border')
-                  });
-                })
-              }
-              .layoutWeight(1)
+              })
             }
+            .layoutWeight(1)
+          }
+        }
+        .rowStart(0)
+        .rowEnd(12)
+        .columnStart(0)
+        .columnEnd(0)
+        .backgroundBlurStyle(BackgroundImage.blurLevel)
+        .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.normal_background') : undefined)
+        .opacity(BackgroundImage.opacityLevel)
+
+        /**
+         * 课程内容
+         */
+        if (this.thisWeekSchedule.length === 0) {
+          GridItem({ style: GridItemStyle.NONE }) {
+            Column() {
+              Image($r('app.media.no_course_this_week'))
+                .height(100)
+                .width(100)
+                .interpolation(ImageInterpolation.Medium)
+                .draggable(false)
+              Text($r('app.string.no_class_this_week')).fontSize(18).textAlign(TextAlign.Center)
+            }
+            .backgroundBlurStyle(BackgroundImage.blurLevel)
+            .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.normal_background') : undefined)
+            .opacity(BackgroundImage.opacityLevel)
+            .padding({
+              top: 5,
+              left: 10,
+              right: 10,
+              bottom: 10
+            })
+            .borderRadius(12);
           }
           .rowStart(0)
-          .rowEnd(12)
-          .columnStart(0)
-          .columnEnd(0)
-          .backgroundBlurStyle(BackgroundImage.blurLevel)
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : undefined)
-          .opacity(BackgroundImage.opacityLevel)
-
-          /**
-           * 课程内容
-           */
-          if (this.thisWeekSchedule.length === 0) {
-            GridItem({ style: GridItemStyle.NONE }) {
+          .rowEnd(10)
+          .columnStart(1)
+          .columnEnd(7);
+        } else {
+          ForEach(this.thisWeekSchedule, (lesson: ScheduleSources.classAttribute) => {
+            GridItem({ style: GridItemStyle.PLAIN }) {
               Column() {
-                Image($r('app.media.no_course_this_week'))
-                  .height(100)
-                  .width(100)
-                  .interpolation(ImageInterpolation.Medium)
-                  .draggable(false)
-                Text($r('app.string.no_class_this_week')).fontSize(18).textAlign(TextAlign.Center)
+                Text(lesson.name)
+                  .fontColor('#000000')
+                  .fontWeight(FontWeight.Bold)
+                  .fontSize(13)
+                  .maxLines(this.screenHeight < this.criticalHeight ? 1 : 4)
+                  .textOverflow({
+                    overflow: (this.screenHeight < this.criticalHeight ? TextOverflow.MARQUEE : TextOverflow.Ellipsis)
+                  })
+
+                Text(lesson.location)
+                  .fontColor('#000000')
+                  .fontSize(9)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.MARQUEE })
+
+                Text(lesson.teacher)
+                  .fontColor('#000000')
+                  .fontSize(9)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.MARQUEE })
               }
-              .backgroundBlurStyle(BackgroundImage.blurLevel)
-              .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.normal_background') : undefined)
-              .opacity(BackgroundImage.opacityLevel)
-              .padding({
-                top: 5,
-                left: 10,
-                right: 10,
-                bottom: 10
-              })
-              .borderRadius(12);
+              .width('100%')
+              .height('100%')
+              .justifyContent(FlexAlign.Center)
             }
-            .rowStart(0)
-            .rowEnd(10)
-            .columnStart(1)
-            .columnEnd(7);
-          } else {
-            ForEach(this.thisWeekSchedule, (lesson: ScheduleSources.classAttribute) => {
-              GridItem({ style: GridItemStyle.PLAIN }) {
-                Column() {
-                  Text(lesson.name)
-                    .fontColor('#000000')
-                    .fontWeight(FontWeight.Bold)
-                    .fontSize(13)
-                    .maxLines(this.screenHeight < this.criticalHeight ? 1 : 4)
-                    .textOverflow({
-                      overflow: (this.screenHeight < this.criticalHeight ? TextOverflow.MARQUEE : TextOverflow.Ellipsis)
-                    })
-
-                  Text(lesson.location)
-                    .fontColor('#000000')
-                    .fontSize(9)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.MARQUEE })
-
-                  Text(lesson.teacher)
-                    .fontColor('#000000')
-                    .fontSize(9)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.MARQUEE })
-                }
-                .width('100%')
-                .height('100%')
-                .justifyContent(FlexAlign.Center)
+            .onClick(() => {
+              this.checkBoxGroup = (this.checkBoxGroup + 1) % 2;
+              this.isChangeSchedule = true;
+              this.oriClassInfo = {
+                name: lesson.name,
+                teacher: lesson.teacher,
+                weekOfTerm: [...lesson.weekOfTerm], // 以枚举形式写出哪几周
+                timeSpan: [...lesson.timeSpan], // 应当仅包含开始和结束是第几节课
+                dayOfWeek: lesson.dayOfWeek,
+                location: lesson.location,
+                id: lesson.id,
+                color: lesson.color,
+                priority: lesson.priority
+              };
+              this.classInfo = {
+                name: lesson.name,
+                teacher: lesson.teacher,
+                weekOfTerm: [...lesson.weekOfTerm], // 以枚举形式写出哪几周
+                timeSpan: [...lesson.timeSpan], // 应当仅包含开始和结束是第几节课
+                dayOfWeek: lesson.dayOfWeek,
+                location: lesson.location,
+                id: lesson.id,
+                color: lesson.color,
+                priority: lesson.priority
+              };
+              this.classColor = this.oriClassInfo.color;
+              this.rectifyWeekOfTerm = [];
+              for (let weekRepeat = 1; weekRepeat <= 20; weekRepeat++) {
+                this.rectifyWeekOfTerm[weekRepeat] = false;
               }
-              .onClick(() => {
-                this.checkBoxGroup = (this.checkBoxGroup + 1) % 2;
-                this.isChangeSchedule = true;
-                this.oriClassInfo = {
-                  name: lesson.name,
-                  teacher: lesson.teacher,
-                  weekOfTerm: [...lesson.weekOfTerm], // 以枚举形式写出哪几周
-                  timeSpan: [...lesson.timeSpan], // 应当仅包含开始和结束是第几节课
-                  dayOfWeek: lesson.dayOfWeek,
-                  location: lesson.location,
-                  id: lesson.id,
-                  color: lesson.color,
-                  priority: lesson.priority
-                };
-                this.classInfo = {
-                  name: lesson.name,
-                  teacher: lesson.teacher,
-                  weekOfTerm: [...lesson.weekOfTerm], // 以枚举形式写出哪几周
-                  timeSpan: [...lesson.timeSpan], // 应当仅包含开始和结束是第几节课
-                  dayOfWeek: lesson.dayOfWeek,
-                  location: lesson.location,
-                  id: lesson.id,
-                  color: lesson.color,
-                  priority: lesson.priority
-                };
-                this.classColor = this.oriClassInfo.color;
-                this.rectifyWeekOfTerm = [];
-                for (let weekRepeat = 1; weekRepeat <= 20; weekRepeat++) {
-                  this.rectifyWeekOfTerm[weekRepeat] = false;
-                }
-                for (let weekRepeat of lesson.weekOfTerm) {
-                  this.rectifyWeekOfTerm[weekRepeat] = true;
-                }
-                this.rectifyTimeSpan = [lesson.timeSpan[0], lesson.timeSpan[lesson.timeSpan.length - 1]];
-                this.showSheet = true;
-              })
-              .rowStart(lesson.timeSpan[0] - 1)
-              .rowEnd(lesson.timeSpan[lesson.timeSpan.length - 1] - 1)
-              .columnStart((lesson.dayOfWeek + 1) % 7 + 1)
-              .columnEnd((lesson.dayOfWeek + 1) % 7 + 1)
-              .padding(2)
-              .backgroundColor(lesson.color)
-              .border({
-                width: 1,
-                color: $r('app.color.grid_border')
-              });
+              for (let weekRepeat of lesson.weekOfTerm) {
+                this.rectifyWeekOfTerm[weekRepeat] = true;
+              }
+              this.rectifyTimeSpan = [lesson.timeSpan[0], lesson.timeSpan[lesson.timeSpan.length - 1]];
+              this.showSheet = true;
+            })
+            .rowStart(lesson.timeSpan[0] - 1)
+            .rowEnd(lesson.timeSpan[lesson.timeSpan.length - 1] - 1)
+            .columnStart((lesson.dayOfWeek + 1) % 7 + 1)
+            .columnEnd((lesson.dayOfWeek + 1) % 7 + 1)
+            .padding(2)
+            .backgroundColor(lesson.color)
+            .border({
+              width: 1,
+              color: $r('app.color.grid_border')
             });
-          }
+          });
         }
-        // .id('schedule_grid')
-        .columnsTemplate('1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr') // 8 列
-        .rowsTemplate('1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr') // 13 行
-        .margin({ bottom: 75 })
-        .padding(0)
       }
-      .height('100%')
-      .width('100%')
-      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      // .id('schedule_grid')
+      .columnsTemplate('1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr')    // 8 列
+      .rowsTemplate('1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr')    // 13 行
+      .margin({ bottom: 75 })
+      .padding(0)
     }
-    .backgroundColor('#00d00721')
-    .backgroundImage(deviceInfo.deviceType === "phone" ? BackgroundImage.pic : undefined)
+    .height('100%')
+    .width('100%')
+    .backgroundColor($r('app.color.normal_background'))
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    .backgroundImage(BackgroundImage.pic)
     .backgroundImageSize(ImageSize.Cover)
     .backgroundImagePosition(Alignment.Center)
-    .hideTitleBar(true)
-    .onReady((context: NavDestinationContext) => {
-      this.pathStack = context.pathStack;
-
-      this.portraitListener.on('change', (mediaQueryResult: mediaquery.MediaQueryResult) => {
-        this.onPortrait(mediaQueryResult)
-      }); // 开启监听屏幕旋转
-
-      const routerParams = this.getUIContext().getRouter().getParams() as ScheduleSources.obtainedData;
-      if (routerParams != undefined)
-        scheduleManager.refreshParsedSchedule(routerParams);
-      scheduleManager.getFormattedSchedule();
-      this.termStart = scheduleManager.termStart;
-      this.weekDisplayed = scheduleManager.weekDisplayed;
-      this.weekStart = scheduleManager.weekStart;
-      this.weekEnd = scheduleManager.weekEnd;
-      this.sepConflictClass();
-      let tong: boolean[][] = [];
-      for (let i = 0; i < 7; i++) {
-        tong[i] = [];
-        for(let j = 0; j < 14; j++) {
-          tong[i].push(false);
-        }
-      }
-    })
-    .onDisAppear(() => {
-      console.log('!!disappear');
-      this.portraitListener.off('change'); // 关闭监听屏幕旋转，防止内存泄露
-    })
   }
 
   @Builder
