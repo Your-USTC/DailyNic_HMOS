@@ -16,6 +16,17 @@ export const REMIND_KEY = 'remindSetUID';
 /** TGC 最近一次保存时间，仅用于设置页展示；TGC 本体在 ASSET 中 */
 export const CAS_TGC_SAVED_AT_KEY = 'casTgcSavedAt';
 
+/** 自动更新总开关，默认关闭 */
+export const AUTO_SYNC_ENABLED_KEY = 'autoSyncEnabled';
+export const AUTO_SYNC_SCHEDULE_KEY = 'autoSyncSchedule';
+/** 自动更新课表的目标学期（semesterAttribute.createTime）；0 表示未指定 */
+export const AUTO_SYNC_SEMESTER_KEY = 'autoSyncSemesterCreateTime';
+export const AUTO_SYNC_EXAM_KEY = 'autoSyncExam';
+export const AUTO_SYNC_LIBRARY_KEY = 'autoSyncLibrary';
+export const AUTO_SYNC_SECOND_CLASS_KEY = 'autoSyncSecondClass';
+export const SHOW_SECOND_CLASS_KEY = 'showSecondClass';
+export const AUTO_SYNC_ALLOW_FALLBACK_KEY = 'autoSyncAllowFallback';
+
 class UnifiedPreferences {
   private preferences: preferences.Preferences | null = null;
 

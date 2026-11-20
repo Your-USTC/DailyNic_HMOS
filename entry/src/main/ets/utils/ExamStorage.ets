@@ -1,4 +1,5 @@
 import { fileIo } from '@kit.CoreFileKit';
+import { createAutoBackup, removeAutoBackup } from './AutoBackup';
 
 export interface examAttribute {
   id: string,
@@ -60,6 +61,11 @@ function flushExam(): void {
   }
 }
 
+/** 自动更新写盘前把当前文件备份为 examData.json.autobak（只保留一份） */
+export function backupAutoBak(): void {
+  createAutoBackup(examFilePath, 'ExamStorage');
+}
+
 export function getExams(): examAttribute[] {
   return loadExam();
 }
@@ -70,11 +76,12 @@ export function setExams(data: examAttribute[]): void {
 }
 
 /**
- * 清除全部考试数据（用于故障恢复页面）。
+ * 清除全部考试数据及自动备份（用于故障恢复页面）。
  */
 export function clearExamData(): void {
   examCache = [];
   flushExam();
+  removeAutoBackup(examFilePath, 'ExamStorage');
 }
 
 /**

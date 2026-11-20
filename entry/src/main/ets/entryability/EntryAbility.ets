@@ -8,6 +8,7 @@ import * as FunctionOrder from '../utils/FunctionOrder';
 import * as ScheduleStorage from '../utils/ScheduleStorage';
 import * as ExamStorage from '../utils/ExamStorage';
 import * as TodoStorage from '../utils/TodoStorage';
+import * as SecondClassStorage from '../utils/SecondClassStorage';
 import { migrate } from '../utils/MigrationManager';
 import BackgroundImage from '../utils/BgImageManager';
 
@@ -26,6 +27,7 @@ export default class EntryAbility extends UIAbility {
     ScheduleStorage.init(this.context);
     ExamStorage.init(this.context);
     TodoStorage.init(this.context);
+    SecondClassStorage.init(this.context);
     BackgroundImage.init(this.context);
     migrate();
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onCreate');

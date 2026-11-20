@@ -1,5 +1,6 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { classAttribute, semesterAttribute, exportSemester } from '../constants/ScheduleSources';
+import { createAutoBackup, removeAutoBackup } from './AutoBackup';
 
 interface storedSchedule {
   defaultSemester: number,
@@ -55,6 +56,11 @@ function flushSchedule(): void {
   } catch (e) {
     console.error('ScheduleStorage: failed to save schedule file:', JSON.stringify(e));
   }
+}
+
+/** 自动更新写盘前把当前文件备份为 scheduleData.json.autobak（只保留一份） */
+export function backupAutoBak(): void {
+  createAutoBackup(scheduleFilePath, 'ScheduleStorage');
 }
 
 export function getDefaultSemester(): number {
@@ -113,11 +119,12 @@ export function deleteSemesterData(createTime: number): void {
 }
 
 /**
- * 清除全部课表数据（用于故障恢复页面）。
+ * 清除全部课表数据及自动备份（用于故障恢复页面）。
  */
 export function clearScheduleData(): void {
   scheduleCache = { defaultSemester: 0, semesters: [] };
   flushSchedule();
+  removeAutoBackup(scheduleFilePath, 'ScheduleStorage');
 }
 
 /**

@@ -4,6 +4,7 @@ import PasswordDialog from '../view/PasswordDialog';
 import MessageDialog from '../view/MessageDialog';
 import accountInfoProvider from '../utils/Encryption';
 import { fillInformationJS, parseJsJson } from '../utils/tools';
+import { borrowQueryJS } from '../utils/sync/extractors';
 import UnifiedPreferences, { PASSWORD_KEY, REMIND_KEY, UID_KEY } from '../utils/UnifyPreference';
 import { ExceptionPrompt, MarginType } from '@kit.ArkUI';
 import { updateItem, IndexedTodoItem } from '../utils/TodoStorage';
@@ -12,47 +13,6 @@ import { applyBorrowedBooks, copyTodoItem, LibraryBookInfo } from '../utils/Libr
 const BOOK_LIST_URL = 'https://opac.lib.ustc.edu.cn/reader/book_lst.php';
 const CAS_PREFIX = 'https://id.ustc.edu.cn/cas/';
 const OPAC_PREFIX = 'https://opac.lib.ustc.edu.cn/';
-
-/**
- * 从汇文 OPAC v5.7「当前借阅」页提取借阅列表。
- * 表格 #tableSort 的每个数据行依次为：条码号、题名/责任者、借阅日期、
- * 应还日期、续借量、馆藏地、附件、续借按钮。
- * 不在该页面时返回 null，无在借图书时返回空数组。
- */
-const borrowQueryJS = `
-(() => {
-    const table = document.getElementById('tableSort');
-    if (!table) { return null; }
-    const books = [];
-    const rows = Array.from(table.rows).filter(tr => tr.querySelector('td') !== null);
-    for (let i = 0; i < rows.length; i++) {
-        const cells = rows[i].querySelectorAll('td');
-        if (cells.length < 6) { continue; }
-        const fullText = (cells[1].innerText || '').replace(/\\u00a0/g, ' ').trim();
-        const link = cells[1].querySelector('a');
-        const title = (link ? link.innerText : fullText).trim();
-        if (title === '') { continue; }
-        let author = '';
-        const slash = fullText.lastIndexOf(' / ');
-        if (slash >= 0) { author = fullText.slice(slash + 3).trim(); }
-        const borrowDate = (cells[2].innerText || '').trim();
-        const dueText = (cells[3].innerText || '').trim();
-        const dm = dueText.match(/(\\d{4})-(\\d{1,2})-(\\d{1,2})/);
-        const dueTime = dm
-            ? new Date(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]), 23, 59).getTime()
-            : null;
-        books.push({
-            title: title,
-            author: author,
-            borrowDate: borrowDate,
-            dueTime: dueTime,
-            location: (cells[5].innerText || '').trim(),
-            barcode: (cells[0].innerText || '').trim()
-        });
-    }
-    return JSON.stringify(books);
-})()
-`
 
 @Builder
 export function GLLibraryBuilder(name: string) {
