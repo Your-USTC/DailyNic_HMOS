@@ -21,7 +21,10 @@ export type SecondClassActivityStatus = 'registered' | 'finished' | 'other';
 export interface SecondClassActivity {
   id: string;
   title: string;
+  /** 模块显示名（moduleName），仅用于展示 */
   category: string;
+  /** 模块稳定键（字典 value），规则匹配用；旧快照可能没有 */
+  moduleKey?: string;
   credit: number;
   startTime: number;
   endTime: number;
