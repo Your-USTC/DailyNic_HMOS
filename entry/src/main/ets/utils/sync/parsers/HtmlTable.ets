@@ -47,9 +47,12 @@ export function decodeHtmlEntities(text: string): string {
   return result;
 }
 
-/** 去掉标签与注释，保留文本 */
+/** 去掉标签与注释，保留文本；<br> 与块级结束标签按 innerText 语义换成空格 */
 export function stripTags(html: string): string {
-  return html.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, '');
+  return html.replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, ' ')
+    .replace(/<[^>]*>/g, '');
 }
 
 /** 折叠空白（含 &nbsp; 与全角空格） */
@@ -62,27 +65,40 @@ export function htmlToText(html: string): string {
   return normalizeWhitespace(decodeHtmlEntities(stripTags(html)));
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasIdAttribute(tag: string, id: string): boolean {
+  const escaped = escapeRegExp(id);
+  // 属性名前必须是行首或空白：\b 在 data-|id 处也成立，挡不住 data-id
+  const pattern = new RegExp(`(?:^|\\s)id\\s*=\\s*("${escaped}"|'${escaped}'|${escaped})(?=\\s|/?>)`, 'i');
+  return pattern.test(tag);
+}
+
 /**
  * 按 id 取出整个 <table>…</table> 片段；找不到返回空串。
- * 表格内不嵌套表格，因此取最后一个 '<table' 与第一个 '</table>' 即可。
+ * 逐个子串 `<table …>` 核对 id 属性，避免 data-id 之类的前缀误命中。
+ * 表格内不嵌套表格，因此取第一个 '</table>' 即可。
  */
 export function extractTableById(html: string, id: string): string {
-  let marker = html.indexOf(`id="${id}"`);
-  if (marker < 0) {
-    marker = html.indexOf(`id='${id}'`);
+  const tagPattern = /<table\b[^>]*>/gi;
+  let match = tagPattern.exec(html);
+  while (match !== null) {
+    if (hasIdAttribute(match[0], id)) {
+      const start = match.index;
+      // 开标签匹配不区分大小写，闭标签也必须一致
+      const closePattern = /<\/table>/gi;
+      closePattern.lastIndex = start + match[0].length;
+      const close = closePattern.exec(html);
+      if (close === null) {
+        return '';
+      }
+      return html.substring(start, close.index + close[0].length);
+    }
+    match = tagPattern.exec(html);
   }
-  if (marker < 0) {
-    marker = html.indexOf(`id=${id}`);
-  }
-  if (marker < 0) {
-    return '';
-  }
-  const start = html.lastIndexOf('<table', marker);
-  const end = html.indexOf('</table>', marker);
-  if (start < 0 || end < 0 || end <= start) {
-    return '';
-  }
-  return html.substring(start, end + '</table>'.length);
+  return '';
 }
 
 /** 拆分出所有 <tr> 内部 HTML */
