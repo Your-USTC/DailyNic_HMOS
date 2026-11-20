@@ -25,6 +25,33 @@ export interface ExamMergeResult {
   kept: number;
   /** 本地被丢弃（远程已移除且已过期） */
   removed: number;
+  /** 本次合并是否真正写盘（无变化时为 false） */
+  written: boolean;
+}
+
+function areExamListsEqual(a: ExamStorage.examAttribute[], b: ExamStorage.examAttribute[]): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i];
+    const right = b[i];
+    if (left.id !== right.id || left.type !== right.type || left.name !== right.name ||
+      left.date !== right.date || left.classroom !== right.classroom || left.building !== right.building ||
+      left.campus !== right.campus || left.info !== right.info) {
+      return false;
+    }
+    if (left.beginTimeStamp !== right.beginTimeStamp || left.endTimeStamp !== right.endTimeStamp) {
+      return false;
+    }
+    if (left.importance !== right.importance) {
+      return false;
+    }
+    if ((left.source ?? '') !== (right.source ?? '')) {
+      return false;
+    }
+  }
+  return true;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -79,9 +106,10 @@ class examManager {
    * - 远程已移除、但尚未过期的本地考试暂时保留（可能刚被取消或改期）；
    * - 远程已移除且已过期的线上考试丢弃。
    * @param remote 本次从教务页解析到的考试列表
+   * @param beforeWrite 确认有变化、写盘前调用（自动路径用来创建 .autobak 备份）
    * @returns 各类变更数量
    */
-  mergeOnlineExam(remote: ExamStorage.examAttribute[]): ExamMergeResult {
+  mergeOnlineExam(remote: ExamStorage.examAttribute[], beforeWrite?: () => void): ExamMergeResult {
     this.readStoredExam();
     const now = Date.now();
     const remoteById: Map<string, ExamStorage.examAttribute> = new Map<string, ExamStorage.examAttribute>();
@@ -90,7 +118,7 @@ class examManager {
       remoteById.set(prepared.id, prepared);
     });
     const next: ExamStorage.examAttribute[] = [];
-    const result: ExamMergeResult = { added: 0, updated: 0, kept: 0, removed: 0 };
+    const result: ExamMergeResult = { added: 0, updated: 0, kept: 0, removed: 0, written: false };
     this.allExamInfo.forEach((local: ExamStorage.examAttribute): void => {
       if (local.source !== 'online') {
         if (local.importance === undefined) {
@@ -105,7 +133,9 @@ class examManager {
         online.importance = local.importance === undefined ? 5 : local.importance;
         next.push(online);
         remoteById.delete(local.id);
-        result.updated++;
+        if (!areExamAttributesEqual(local, online)) {
+          result.updated++;
+        }
         return;
       }
       if (local.beginTimeStamp >= now - DAY_MS) {
@@ -128,8 +158,15 @@ class examManager {
       }
       return a.beginTimeStamp - b.beginTimeStamp;
     });
+    const changed = !areExamListsEqual(this.allExamInfo, next);
     this.allExamInfo = next;
-    ExamStorage.setExams(next);
+    if (changed) {
+      if (beforeWrite !== undefined) {
+        beforeWrite();
+      }
+      ExamStorage.setExams(next);
+      result.written = true;
+    }
     return result;
   }
 

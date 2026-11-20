@@ -1,4 +1,5 @@
 import { fileIo } from '@kit.CoreFileKit';
+import { createAutoBackup, removeAutoBackup } from './AutoBackup';
 
 /**
  * 待办管理器数据模型与本地存储。
@@ -159,6 +160,11 @@ function flushTodo(): void {
   }
 }
 
+/** 自动更新写盘前把当前文件备份为 todoData.json.autobak（只保留一份） */
+export function backupAutoBak(): void {
+  createAutoBackup(todoFilePath, 'TodoStorage');
+}
+
 export function getItems(): TodoItem[] {
   return loadTodo();
 }
@@ -206,11 +212,12 @@ export function removeItem(index: number): void {
 }
 
 /**
- * 清除全部待办数据（用于故障恢复页面）。
+ * 清除全部待办数据及自动备份（用于故障恢复页面）。
  */
 export function clearTodoData(): void {
   todoCache = [];
   flushTodo();
+  removeAutoBackup(todoFilePath, 'TodoStorage');
 }
 
 /**

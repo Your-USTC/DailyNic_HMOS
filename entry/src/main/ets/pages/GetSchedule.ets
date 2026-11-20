@@ -5,6 +5,9 @@ import PasswordDialog from '../view/PasswordDialog';
 import accountInfoProvider from '../utils/Encryption';
 import BackgroundImage, { presetColor } from '../utils/BgImageManager';
 import { fillInformationJS, truncateString } from '../utils/tools';
+import {
+  examInfoQueryJS, getSemesterNameJS, startTimeQueryJS, timeTableQueryJS
+} from '../utils/sync/extractors';
 import UnifiedPreferences, { PASSWORD_KEY, REMIND_KEY, UID_KEY}  from '../utils/UnifyPreference';
 import { classAttribute, COVER_MODE, semesterAttribute } from '../constants/ScheduleSources';
 import { ExceptionPrompt, MarginType } from '@kit.ArkUI';
@@ -29,108 +32,6 @@ async function pollUntilLoad(callback: () => Promise<string>, intervalMs: number
   }
   return result;
 }
-
-const timeTableQueryJS = `
-function getWeekNumber(str) {
-    const parts = str.replace(/[^0-9,-]/g, '').split(',');
-    const result = [];
-    for (const part of parts) {
-        if (part.includes('-')) {
-            const [start, end] = part.split('-').map(Number);
-            for (let i = start; i <= end; i++) {
-                result.push(i);
-            }
-        } else {
-            result.push(Number(part));
-        }
-    }
-    return result;
-}
-
-function getTimeTable() {
-    const timeTable = document.evaluate(
-        "/html/body/div[2]/div[3]/div/div/table",
-        document,
-        null,
-        XPathResult.FIRST_ORDERED_NODE_TYPE,
-        null).singleNodeValue;
-    const rows = timeTable.getElementsByTagName("tr");
-    const getClassesOfDay = dayNumber => {
-        let classesOfDay = [];
-        for (let i = 0; i < rows.length; i++) {
-            if (rows[i].hasAttribute("class")) {
-                const classesOfWeek = rows[i].getElementsByTagName("td");
-                let count = 0;
-                const target = Array.from(classesOfWeek).find(elem => {
-                    if (!elem.hasAttribute("style")) { return ++count > ((dayNumber + 1) % 7); }
-                    return false;
-                })
-                const classList = Array.from(target.querySelectorAll(".c")).map(element => ({
-                    name: element.querySelector(".title").innerText,
-                    teacher: Array.from(element.querySelectorAll(".teacher .name")).map(elem => elem.innerText).join(", "),
-                    weekOfTerm: getWeekNumber(element.querySelector(".time .week").innerText),
-                    timeSpan: getWeekNumber(element.querySelector(".timespan").innerText),
-                    dayOfWeek: dayNumber,
-                    location: element.querySelector(".classroom .name").innerText.trim(),
-                    id: element.querySelector(".number").innerText
-                }));
-                classesOfDay.push(classList);
-            }
-        }
-        return classesOfDay;
-    };
-    return ([0, 1, 2, 3, 4, 5, 6].map(i => getClassesOfDay(i)));
-}
-
-JSON.stringify(getTimeTable());
-`
-
-const startTimeQueryJS = `
-(() => {
-  const startTime = new Date(document.getElementById('startDate').innerText);
-  return startTime.setHours(0, 0, 0, 0);
-})();
-`
-
-const getSemesterNameJS = `
-function getSemesterText() {
-    const targetElement = document.querySelector('.selectize-input.items.full.has-options.has-items .item');
-    // 检查元素是否存在
-    if (targetElement) {
-        // 获取元素内的文本内容
-        const semesterText = targetElement.textContent.trim();
-        return semesterText;
-    } else {
-        // 未找到目标元素
-        return '自定义名称';
-    }
-}
-
-// 调用函数执行获取操作
-getSemesterText();
-`
-
-const examInfoQueryJS = `
-(() => {
-    const examInfoTable = document.querySelector('#table-content');
-    if (examInfoTable == null) {return null;}
-    return Array.from(document.querySelectorAll('#exams tbody tr')).map(
-        tr => {
-            const trCells = tr.cells;
-            return ({
-                id: trCells[0].innerText,
-                type: trCells[1].innerText,
-                name: trCells[2].innerText,
-                date: trCells[3].innerText,
-                classroom: trCells[4].innerText,
-                building: trCells[5].innerText,
-                campus: trCells[6].innerText,
-                info: trCells[7].innerText
-            })
-        }
-    )
-})()
-`
 
 @Entry
 @Component

@@ -21,6 +21,8 @@ export type LibraryStaleMode = 'ask' | 'autoDone' | 'keep';
 export interface LibraryApplyOptions {
   /** 已归还旧条目的处理方式 */
   staleMode: LibraryStaleMode;
+  /** 第一次真正写库前调用，用于自动路径创建 .autobak 备份；无变化时不会触发 */
+  beforeWrite?: () => void;
 }
 
 export interface LibraryApplyResult {
@@ -79,6 +81,17 @@ export function applyBorrowedBooks(books: LibraryBookInfo[], options: LibraryApp
     return result;
   }
   const existing = filterItems((item: TodoItem): boolean => item.course === LIBRARY_COURSE);
+  let backedUp = false;
+  const ensureBackup = (): void => {
+    if (backedUp) {
+      return;
+    }
+    backedUp = true;
+    const beforeWrite = options.beforeWrite;
+    if (beforeWrite !== undefined) {
+      beforeWrite();
+    }
+  };
   const importedTexts: string[] = [];
   books.forEach((book: LibraryBookInfo): void => {
     const title = (book.title ?? '').trim();
@@ -97,16 +110,25 @@ export function applyBorrowedBooks(books: LibraryBookInfo[], options: LibraryApp
     }
     if (matchedIndex >= 0) {
       const copy = copyTodoItem(existing[matchedIndex].item);
-      if (book.dueTime !== null && book.dueTime !== undefined) {
+      let dirty = false;
+      if (book.dueTime !== null && book.dueTime !== undefined && copy.endTime !== book.dueTime) {
         copy.endTime = book.dueTime;
+        dirty = true;
       }
-      if (description !== '') {
+      if (description !== '' && copy.description !== description) {
         copy.description = description;
+        dirty = true;
       }
       // 重新出现在当前借阅中，说明此前标记为完成的条目需要恢复
-      copy.done = false;
-      updateItem(existing[matchedIndex].index, copy);
-      result.updated++;
+      if (copy.done) {
+        copy.done = false;
+        dirty = true;
+      }
+      if (dirty) {
+        ensureBackup();
+        updateItem(existing[matchedIndex].index, copy);
+        result.updated++;
+      }
     } else {
       const item: TodoItem = {
         type: TodoType.Todo,
@@ -123,6 +145,7 @@ export function applyBorrowedBooks(books: LibraryBookInfo[], options: LibraryApp
       if (description !== '') {
         item.description = description;
       }
+      ensureBackup();
       addItem(item);
       result.added++;
     }
@@ -136,6 +159,7 @@ export function applyBorrowedBooks(books: LibraryBookInfo[], options: LibraryApp
     result.stale.forEach((entry: IndexedTodoItem): void => {
       const copy = copyTodoItem(entry.item);
       copy.done = true;
+      ensureBackup();
       updateItem(entry.index, copy);
       result.markedDone++;
     });

@@ -11,6 +11,8 @@ export interface SyncResult {
   changed: number;
   /** 需要用户确认的后续动作，例如远程学期与用户指定的目标学期不一致 */
   pending?: 'semesterMismatch' | 'login' | null;
+  /** 本次任务按设计条件跳过，未发起对应数据请求 */
+  skipped?: boolean;
   detail?: string;
 }
 
@@ -47,7 +49,7 @@ export interface SyncFallbackHost {
 
 export interface SyncFallbackSpec<R> {
   request: FallbackRequest;
-  parse(raw: string): R;
+  parse: (raw: string) => R;
 }
 
 /** 每个数据源一个适配器：声明需要哪种会话、如何取数、如何幂等入库、HTTP 失败时如何兜底 */
