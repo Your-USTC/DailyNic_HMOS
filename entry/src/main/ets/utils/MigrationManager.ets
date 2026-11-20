@@ -82,16 +82,41 @@ function migrateV211ToV220(): void {
 }
 
 /**
+ * 迁移步骤：2.3.1 -> 3.0.0
+ * 3.0.0 起考试来源以 source 字段为准。旧数据没有该字段，只能按当时的约定推断：
+ * 手动新建的考试 id 为空，线上导入的带有教务编号。
+ */
+function migrateV231ToV300(): void {
+  const exams: ExamStorage.examAttribute[] = ExamStorage.getExams();
+  let changed = false;
+  for (let i = 0; i < exams.length; i++) {
+    if (exams[i].source !== undefined) {
+      continue;
+    }
+    exams[i].source = exams[i].id === '' ? 'manual' : 'online';
+    changed = true;
+  }
+  if (changed) {
+    ExamStorage.setExams(exams);
+  }
+}
+
+/**
  * 统一的版本迁移入口。应在用户数据初始化完成、功能调用之前执行一次。
  * 根据已持久化的数据版本号，按序执行所有未执行的迁移步骤，并更新版本号。
  */
 export function migrate(): void {
   try {
     const storedVersion: string = getStoredVersion();
-    if (storedVersion !== currentDataVersion) {
-      migrateV211ToV220();
-      setStoredVersion(currentDataVersion);
+    if (storedVersion === currentDataVersion) {
+      return;
     }
+    // 空版本号表示首次安装或 2.2.0 之前的旧版本，只有这两种情况需要搬运旧存储
+    if (storedVersion === '') {
+      migrateV211ToV220();
+    }
+    migrateV231ToV300();
+    setStoredVersion(currentDataVersion);
   } catch (e) {
     console.error('MigrationManager: migration failed:', JSON.stringify(e));
   }

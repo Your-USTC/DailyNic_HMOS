@@ -1,0 +1,63 @@
+import { rcp } from '@kit.RemoteCommunicationKit';
+import { CasSession } from './CasSession';
+
+/** 四个自动更新数据源，与设计文档 §6.5 一致 */
+export type SyncSourceId = 'schedule' | 'exam' | 'library' | 'secondClass';
+
+export type SyncState = 'idle' | 'running' | 'ok' | 'skipped' | 'need_login'
+  | 'need_fallback' | 'failed' | 'interrupted';
+
+export interface SyncResult {
+  changed: number;
+  /** 需要用户确认的后续动作，例如远程学期与用户指定的目标学期不一致 */
+  pending?: 'semesterMismatch' | 'login' | null;
+  detail?: string;
+}
+
+export interface SyncContext {
+  session: CasSession;
+  now: number;
+  isCancelled(): boolean;
+}
+
+export type FallbackKind = 'login' | 'source';
+
+export interface FallbackRequest {
+  requestId: string;
+  kind: FallbackKind;
+  sourceId?: SyncSourceId;
+  entryUrl: string;
+  /** 到达此前缀视为成功 */
+  targetPrefix: string;
+  /** kind='source' 时到达目标后执行，返回字符串 */
+  extractScript?: string;
+}
+
+export interface FallbackResult {
+  requestId: string;
+  ok: boolean;
+  raw?: string;
+  cookies?: rcp.ResponseCookie[];
+  detail?: string;
+}
+
+export interface SyncFallbackHost {
+  run(request: FallbackRequest): Promise<FallbackResult>;
+}
+
+export interface SyncFallbackSpec<R> {
+  request: FallbackRequest;
+  parse(raw: string): R;
+}
+
+/** 每个数据源一个适配器：声明需要哪种会话、如何取数、如何幂等入库、HTTP 失败时如何兜底 */
+export interface SyncTask<R> {
+  readonly id: SyncSourceId;
+  /** 需要哪种站点会话；null 表示仅需 TGC */
+  readonly service: 'eams' | 'opac' | 'young' | null;
+  fetch(ctx: SyncContext): Promise<R>;
+  /** 解析并写库，必须幂等 */
+  apply(raw: R): SyncResult;
+  /** HTTP 不可用时的兜底；不设置表示不兜底 */
+  fallback?: SyncFallbackSpec<R>;
+}

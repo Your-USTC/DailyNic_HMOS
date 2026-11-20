@@ -338,6 +338,7 @@ struct ExamDetail {
       action: () => {
         this.oriExamInfo = {
           id: '',
+          source: 'manual',
           type: '',
           name: '',
           importance: 5,
@@ -351,6 +352,7 @@ struct ExamDetail {
         };
         this.newExamInfo = {
           id: '',
+          source: 'manual',
           type: '',
           name: '',
           importance: 5,
@@ -502,6 +504,7 @@ struct ExamDetail {
               .onClick(() => {
                 this.oriExamInfo = {
                   id: singleExam.id,
+                  source: singleExam.source,
                   type: singleExam.type,
                   name: singleExam.name,
                   date: singleExam.date,
@@ -515,6 +518,7 @@ struct ExamDetail {
                 };
                 this.newExamInfo = {
                   id: singleExam.id,
+                  source: singleExam.source,
                   type: singleExam.type,
                   name: singleExam.name,
                   date: singleExam.date,
