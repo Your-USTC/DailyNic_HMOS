@@ -11,7 +11,9 @@ export interface examAttribute {
   info: string,
   beginTimeStamp: number,
   endTimeStamp: number,
-  importance: number
+  importance: number,
+  /** 数据来源：线上同步 / 手动添加；旧数据无此字段 */
+  source?: 'online' | 'manual'
 }
 
 let examFilePath: string = '';

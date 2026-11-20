@@ -291,6 +291,26 @@ export function extractCredits(inputStr: string): string[] {
 
 
 /**
+ * 解析 WebView runJavaScript 返回的 JSON 文本。
+ * 部分系统版本会把结果再序列化一次，因此最多解析两层。
+ * @param result runJavaScript 回调的原始结果
+ * @returns 解析后的值；失败返回 null
+ */
+export function parseJsJson<T>(result: string): T | null {
+  try {
+    const parsed = JSON.parse(result) as T | string | null;
+    if (typeof parsed === 'string') {
+      return JSON.parse(parsed) as T;
+    }
+    return parsed;
+  } catch (e) {
+    console.error('parseJsJson: parse failed:', JSON.stringify(e));
+    return null;
+  }
+}
+
+
+/**
  * 截断字符串：长度超过最大长度则取最大长度加省略号，否则返回原字符串
  * @param str 待处理的字符串（支持空值，会转为空字符串处理）
  * @param maxLen 最大长度

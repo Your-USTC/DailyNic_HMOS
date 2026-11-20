@@ -13,6 +13,8 @@ export const millisecondsPerWeek = 604800000;
 export const UID_KEY = 'studentUID';
 export const PASSWORD_KEY = 'password';
 export const REMIND_KEY = 'remindSetUID';
+/** TGC 最近一次保存时间，仅用于设置页展示；TGC 本体在 ASSET 中 */
+export const CAS_TGC_SAVED_AT_KEY = 'casTgcSavedAt';
 
 class UnifiedPreferences {
   private preferences: preferences.Preferences | null = null;
