@@ -28,7 +28,7 @@ struct Declaration {
               Image($r('app.media.icon_round'))
                 .height(80)
                 .width(80)
-              Text($r('app.string.welcome_to_your_ustc'))
+              Text($r('app.string.welcome_to_app'))
                 .fontSize(22)
                 .fontWeight(FontWeight.Bold)
                 .margin({ top: 10 })
