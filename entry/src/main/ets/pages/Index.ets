@@ -18,6 +18,7 @@ import { TodoItem, TodoType, IndexedTodoItem, filterItems, getEffectiveTime } fr
 
 import BackgroundImage, { presetColor } from '../utils/BgImageManager'
 import { GridComponent, MostRecentComponent } from '../view/GridComponent'
+import { CardContainer } from '../view/home/CardContainer'
 import PasswordDialog from '../view/PasswordDialog'
 import ItemData from '../view/SettingsComponent'
 
@@ -108,6 +109,7 @@ struct Index {
   private autoRefreshAlignTimer: number = -1;
   private autoSyncTimer: number = -1;
   private autoSyncListener: ((sourceId: string) => void) | null = null;
+  private navigationListener: ((path: string) => void) | null = null;
 
   onPageShow(): void { // 切后台回来时也执行，即使不在当前页面
     console.log('test!!!')
@@ -190,13 +192,14 @@ struct Index {
     };
     hostContext().eventHub.on(AUTO_SYNC_UPDATED_EVENT, this.autoSyncListener);
     // 快捷方式跳转
-    hostContext().eventHub.on('navigation', (path: string) => {
+    this.navigationListener = (path: string): void => {
       let paths = this.pageInfo.getAllPathName();
       if (paths.slice().pop() === path) {
         return;
       }
       this.pageInfo.pushPath({ name: path }, false);
-    });
+    };
+    hostContext().eventHub.on('navigation', this.navigationListener);
     // 刷新点击次数显示
     FunctionOrder.refreshFunc();
     this.copyMostUsedFunc = FunctionOrder.mostUsedFunc;
@@ -237,6 +240,11 @@ struct Index {
     if (listener !== null) {
       hostContext().eventHub.off(AUTO_SYNC_UPDATED_EVENT, listener);
       this.autoSyncListener = null;
+    }
+    const navListener = this.navigationListener;
+    if (navListener !== null) {
+      hostContext().eventHub.off('navigation', navListener);
+      this.navigationListener = null;
     }
   }
 
@@ -457,6 +465,64 @@ struct Index {
    * 日历权限相关
    */
 
+  /** 首页卡片通用头部：居中标题 + 右箭头 + 整行按压高亮；传入 onRefresh 时左侧显示刷新按钮 */
+  @Builder
+  cardHeader(title: ResourceStr, onTap: () => void, onRefresh?: () => void, refreshVisible: boolean = true) {
+    Row() {
+      if (onRefresh !== undefined) {
+        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+          Image($r('app.media.refresh'))
+            .height(20)
+            .width(20)
+            .draggable(false)
+        }
+        .height(36)
+        .width(36)
+        .visibility(refreshVisible ? Visibility.Visible : Visibility.Hidden)
+        .onClick(() => onRefresh())
+      }
+
+      Text(title)
+        .textAlign(TextAlign.Center)
+        .margin({ left: onRefresh === undefined ? 36 : 0 })
+        .layoutWeight(1)
+        .fontSize(18)
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.normal_text'))
+
+      Image($r('app.media.right_arrow'))
+        .height(28)
+        .width(28)
+        .margin({ left: 8 })
+        .objectFit(ImageFit.Contain)
+        .draggable(false)
+    }
+    .height(52)
+    .width('100%')
+    .padding(8)
+    .justifyContent(FlexAlign.SpaceBetween)
+    .stateStyles({
+      normal: { .backgroundColor(Color.Transparent) },
+      clicked: { .backgroundColor($r('app.color.press_background')) }
+    })
+    .onClick(() => onTap())
+  }
+
+  /** 首页卡片通用空态：图片 + 文案 */
+  @Builder
+  emptyHint(image: Resource, text: ResourceStr) {
+    Column() {
+      Image(image)
+        .height(100)
+        .draggable(false)
+
+      Text(text)
+        .textAlign(TextAlign.Center)
+    }
+    .width('100%')
+    .margin({ top: 12, bottom: 12 })
+  }
+
   /**
    * 页面: 首页
    */
@@ -465,180 +531,220 @@ struct Index {
       // 每日签到
       if (this.showCheckIn) {
         ListItem() {
-          Column() {
-            Row() {
-              Text($r('app.string.archive'))
-                .fontSize(13)
-                .visibility(Visibility.Hidden)
-                .margin({ left: 20 })
+          CardContainer() {
+            Column() {
+              Row() {
+                Text($r('app.string.archive'))
+                  .fontSize(13)
+                  .visibility(Visibility.Hidden)
+                  .margin({ left: 20 })
 
-              Text($r('app.string.daily_checkin'))
-                .fontSize(18)
-                .fontWeight(FontWeight.Bold)
-                .fontColor($r('app.color.normal_text'))
-                .layoutWeight(1)
-                .textAlign(TextAlign.Center)
+                Text($r('app.string.daily_checkin'))
+                  .fontSize(18)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor($r('app.color.normal_text'))
+                  .layoutWeight(1)
+                  .textAlign(TextAlign.Center)
 
-              Text($r('app.string.archive'))
-                .fontSize(13)
+                Text($r('app.string.archive'))
+                  .fontSize(13)
 
-              Image($r('app.media.right_arrow'))
-                .height(28)
-                .width(20)
-                .objectFit(ImageFit.Contain)
-                .draggable(false)
-            }
-            .width('100%')
-            .padding(8)
-            .stateStyles({
-              normal: { .backgroundColor(Color.Transparent) },
-              clicked: { .backgroundColor($r('app.color.press_background')) }
-            })
-            .onClick(() => {
-              if (this.pageInfo.popToName('CheckinCollection') === -1) {
-                this.pageInfo.clear();
-                this.pageInfo.pushPath({ name: 'CheckinCollection' });
+                Image($r('app.media.right_arrow'))
+                  .height(28)
+                  .width(20)
+                  .objectFit(ImageFit.Contain)
+                  .draggable(false)
               }
-            })
+              .width('100%')
+              .padding(8)
+              .stateStyles({
+                normal: { .backgroundColor(Color.Transparent) },
+                clicked: { .backgroundColor($r('app.color.press_background')) }
+              })
+              .onClick(() => {
+                if (this.pageInfo.popToName('CheckinCollection') === -1) {
+                  this.pageInfo.clear();
+                  this.pageInfo.pushPath({ name: 'CheckinCollection' });
+                }
+              })
 
-            Row() {
-              Text(this.checkInContent)
-                .fontColor($r('app.color.active_text'))
-                .fontSize(20)
-                .textShadow({ radius: 1 })
-                .lineSpacing({ value: 10, unit: LengthUnit.FP })
-                .wordBreak(WordBreak.BREAK_ALL)
+              Row() {
+                Text(this.checkInContent)
+                  .fontColor($r('app.color.active_text'))
+                  .fontSize(20)
+                  .textShadow({ radius: 1 })
+                  .lineSpacing({ value: 10, unit: LengthUnit.FP })
+                  .wordBreak(WordBreak.BREAK_ALL)
+              }
+              .width('80%')
+              .margin({ bottom: 10 })
+              .justifyContent(FlexAlign.Center)
+
+              Row() {
+                Button(this.checkedInToday ? $r('app.string.checked_in') : $r('app.string.check_in'))
+                  .buttonStyle(this.checkedInToday ? ButtonStyleMode.NORMAL : ButtonStyleMode.EMPHASIZED)
+                  .enabled(!this.checkedInToday)
+                  .onClick(() => {
+                    const GeneratedDestructArray_1 = CheckInTools.doCheckIn();
+                    this.checkInTotal = GeneratedDestructArray_1[0];
+                    this.checkedInToday = true;
+                    this.checkInConsecutive = GeneratedDestructArray_1[1];
+                    this.checkInContent = GeneratedDestructArray_1[2];
+                  })
+              }
+              .width('90%')
+              .margin({ bottom: 10 })
+              .justifyContent(FlexAlign.Center)
+
+              Row() {
+                Text($r('app.string.checkin_count_d', this.checkInTotal))
+                  .fontSize(12)
+                  .align(Alignment.Start)
+
+                Blank()
+
+                Text($r('app.string.checkin_consecutive_d', this.checkInConsecutive))
+                  .fontSize(12)
+                  .align(Alignment.End)
+              }
+              .width('80%')
+              .margin({ bottom: 10 })
             }
-            .width('80%')
-            .margin({ bottom: 10 })
             .justifyContent(FlexAlign.Center)
-
-            Row() {
-              Button(this.checkedInToday ? $r('app.string.checked_in') : $r('app.string.check_in'))
-                .buttonStyle(this.checkedInToday ? ButtonStyleMode.NORMAL : ButtonStyleMode.EMPHASIZED)
-                .enabled(!this.checkedInToday)
-                .onClick(() => {
-                  const GeneratedDestructArray_1 = CheckInTools.doCheckIn();
-                  this.checkInTotal = GeneratedDestructArray_1[0];
-                  this.checkedInToday = true;
-                  this.checkInConsecutive = GeneratedDestructArray_1[1];
-                  this.checkInContent = GeneratedDestructArray_1[2];
-                })
-            }
-            .width('90%')
-            .margin({ bottom: 10 })
-            .justifyContent(FlexAlign.Center)
-
-            Row() {
-              Text($r('app.string.checkin_count_d', this.checkInTotal))
-                .fontSize(12)
-                .align(Alignment.Start)
-
-              Blank()
-
-              Text($r('app.string.checkin_consecutive_d', this.checkInConsecutive))
-                .fontSize(12)
-                .align(Alignment.End)
-            }
-            .width('80%')
-            .margin({ bottom: 10 })
           }
-          .justifyContent(FlexAlign.Center)
         }
-        .width('100%')
-        .borderRadius(20)
-        .clip(true)
-        .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
-        .backgroundBlurStyle(BackgroundImage.blurLevel);
+        .width('100%');
       }
 
       // 你的课表
       ListItem() {
-        Column() {
-          Row() {
-            Text($r('app.string.local_schedule'))
-              .textAlign(TextAlign.Center)
-              .margin({ left: 36 })
-              .layoutWeight(1)
-              .fontSize(18)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.normal_text'))
-
-            Image($r('app.media.right_arrow'))
-              .height(28)
-              .width(28)
-              .margin({ left: 8 })
-              .objectFit(ImageFit.Contain)
-              .draggable(false)
-          }
-          .height(52)
-          .width('100%')
-          .justifyContent(FlexAlign.SpaceBetween)
-          .padding(8)
-          .stateStyles({
-            normal: { .backgroundColor(Color.Transparent) },
-            clicked: { .backgroundColor($r('app.color.press_background')) }
-          })
-          .onClick(() => {
-            if (this.pageInfo.popToName('Schedule') === -1) {
-              this.pageInfo.clear();
-              this.pageInfo.pushPath({ name: 'Schedule',
-                param: UnifiedPreferences.getNumberSync('GridHeight', px2vp(this.windowRect.height) - 75) });
-            }
-            // this.getUIContext().getRouter().pushUrl({ url: 'pages/Schedule' })
-            //   .catch((err: Error) => { console.error(`Router ERROR: [${err.name}] ${err.message}`) })
-          })
-
-          if (this.showRecentCourse) {
-            Divider();
-
-            if (this.termState === 0) {
-              Column() {
-                Image($r('app.media.no_course_term_not_start'))
-                  .height(100)
-                  .draggable(false);
-                Text($r('app.string.no_class_term_not_start'))
-                  .textAlign(TextAlign.Center);
+        CardContainer() {
+          Column() {
+            this.cardHeader($r('app.string.local_schedule'), (): void => {
+              if (this.pageInfo.popToName('Schedule') === -1) {
+                this.pageInfo.clear();
+                this.pageInfo.pushPath({ name: 'Schedule',
+                  param: UnifiedPreferences.getNumberSync('GridHeight', px2vp(this.windowRect.height) - 75) });
               }
-              .margin({ top: 12, bottom: 12 });
-            } else if (this.termState === 2) {
-              Column() {
-                Image($r('app.media.no_course_today'))
-                  .height(100)
-                  .draggable(false);
-                Text($r('app.string.no_class_today'))
-                  .textAlign(TextAlign.Center);
-              }
-              .margin({ top: 12, bottom: 12 });
-            } else if (this.termState === 4) {
-              Column() {
-                Image($r('app.media.no_course_term_end'))
-                  .height(100)
-                  .draggable(false);
-                Text($r('app.string.no_class_term_end'))
-                  .textAlign(TextAlign.Center);
-              }
-              .margin({ top: 12, bottom: 12 });
-            } else {
-              ForEach(this.todayCourse, (course: ScheduleSources.classAttribute, index: number) => {
-                if (this.currentTime.getTime() < this.todayBeginTime +
-                ScheduleSources.commonClassStamp[course.timeSpan[course.timeSpan.length - 1]][1] + 1800000) {
-                  Row() {
-                    Column() {
-                      Line()
-                        .stroke((course.color.length === 9) ? `#${course.color.slice(3)}` :
-                          ((course.color.length === 5) ? `#${course.color.slice(2)}` : course.color))
-                        .width(6)
-                        .height(20)
-                        .strokeLineCap(LineCapStyle.Round)
-                        .strokeWidth(6)
-                        .startPoint([3, 0])
-                        .endPoint([3, 20])
-                        .margin({ right: 4 });
+            })
+
+            if (this.showRecentCourse) {
+              Divider();
+
+              if (this.termState === 0) {
+                this.emptyHint($r('app.media.no_course_term_not_start'), $r('app.string.no_class_term_not_start'));
+              } else if (this.termState === 2) {
+                this.emptyHint($r('app.media.no_course_today'), $r('app.string.no_class_today'));
+              } else if (this.termState === 4) {
+                this.emptyHint($r('app.media.no_course_term_end'), $r('app.string.no_class_term_end'));
+              } else {
+                ForEach(this.todayCourse, (course: ScheduleSources.classAttribute, index: number) => {
+                  if (this.currentTime.getTime() < this.todayBeginTime +
+                  ScheduleSources.commonClassStamp[course.timeSpan[course.timeSpan.length - 1]][1] + 1800000) {
+                    Row() {
+                      Column() {
+                        Line()
+                          .stroke((course.color.length === 9) ? `#${course.color.slice(3)}` :
+                            ((course.color.length === 5) ? `#${course.color.slice(2)}` : course.color))
+                          .width(6)
+                          .height(20)
+                          .strokeLineCap(LineCapStyle.Round)
+                          .strokeWidth(6)
+                          .startPoint([3, 0])
+                          .endPoint([3, 20])
+                          .margin({ right: 4 });
+                      }
+                      .alignItems(HorizontalAlign.End)
+                      .width('5%');
+
+                      Column() {
+                        Text(course.name)
+                          .textAlign(TextAlign.Start)
+                          .fontSize(17)
+                          .fontWeight(FontWeight.Bold)
+                          .maxLines(2)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis });
+
+                        if (this.currentTime.getTime() <
+                          this.todayBeginTime + ScheduleSources.commonClassStamp[course.timeSpan[0]][0] &&
+                          this.currentTime.getTime() >
+                            this.todayBeginTime + ScheduleSources.commonClassStamp[course.timeSpan[0]][0] - 1800000) {
+                          Text($r('app.string.class_soon',
+                            Math.ceil((this.todayBeginTime +
+                              ScheduleSources.commonClassStamp[course.timeSpan[0]][0] - this.currentTime.getTime()) / 60000)))
+                            .fontSize(14)
+                            .fontColor($r('app.color.green'));
+                        } else if (this.currentTime.getTime() >
+                          this.todayBeginTime + ScheduleSources.commonClassStamp[course.timeSpan[0]][0] &&
+                          this.currentTime.getTime() < this.todayBeginTime +
+                          ScheduleSources.commonClassStamp[course.timeSpan[course.timeSpan.length - 1]][1]) {
+                          Text($r('app.string.class_in_session'))
+                            .fontColor($r('app.color.bright_blue'));
+                        } else if (this.currentTime.getTime() >
+                          this.todayBeginTime + ScheduleSources.commonClassStamp[course.timeSpan[course.timeSpan.length - 1]][1]) {
+                          Text($r('app.string.class_end'))
+                            .fontColor($r('app.color.red'));
+                        } else {
+                          Text($r('app.string.class_not_start'))
+                            .fontColor($r('app.color.green'));
+                        }
+                      }
+                      .width('50%')
+                      .alignItems(HorizontalAlign.Start)
+                      .padding({ right: 10 });
+
+                      Column() {
+                        Text(`\udb81\uddf3 ${course.teacher}`)
+                          .fontSize(14)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .visibility(course.teacher === '' ? Visibility.None : Visibility.Visible);
+
+                        Text(`\udb80\uddb8 ${course.location}`)
+                          .fontSize(14)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .visibility(course.location === '' ? Visibility.None : Visibility.Visible);
+
+                        Text(`\udb80\udfdc ${ScheduleSources.commonClassTime[course.timeSpan[0]][0]}~${ScheduleSources.commonClassTime[course.timeSpan[course.timeSpan.length -
+                          1]][1]}`)
+                          .fontSize(14)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis });
+                      }
+                      .width('40%')
+                      .alignItems(HorizontalAlign.Start);
                     }
-                    .alignItems(HorizontalAlign.End)
-                    .width('5%');
+                    .width('100%')
+                    .justifyContent(FlexAlign.Start)
+                    .margin({ top: 7, bottom: 7 });
 
+                    if (index < this.todayCourse.length - 1) {
+                      Divider()
+                        .width('90%');
+                    }
+                  }
+                });
+                if (this.termState === 3) {
+                  this.emptyHint($r('app.media.course_finish_today'), $r('app.string.class_finish_today'));
+                }
+              }
+
+              if (this.tomorrowCourse.length > 0) {
+                Row() {
+                  Text($r('app.string.tomorrow_class'))
+                    .fontSize(15)
+                    .margin({left: 10, right: 10})
+                    .fontColor($r('app.color.pink'));
+                  Divider();
+                }
+
+                ForEach(this.tomorrowCourse, (course: ScheduleSources.classAttribute, index) => {
+                  if (index > 0) {
+                    Divider()
+                      .width('90%');
+                  }
+                  Row() {
                     Column() {
                       Text(course.name)
                         .textAlign(TextAlign.Start)
@@ -646,32 +752,8 @@ struct Index {
                         .fontWeight(FontWeight.Bold)
                         .maxLines(2)
                         .textOverflow({ overflow: TextOverflow.Ellipsis });
-
-                      if (this.currentTime.getTime() <
-                        this.todayBeginTime + ScheduleSources.commonClassStamp[course.timeSpan[0]][0] &&
-                        this.currentTime.getTime() >
-                          this.todayBeginTime + ScheduleSources.commonClassStamp[course.timeSpan[0]][0] - 1800000) {
-                        Text($r('app.string.class_soon',
-                          Math.ceil((this.todayBeginTime +
-                            ScheduleSources.commonClassStamp[course.timeSpan[0]][0] - this.currentTime.getTime()) / 60000)))
-                          .fontSize(14)
-                          .fontColor($r('app.color.green'));
-                      } else if (this.currentTime.getTime() >
-                        this.todayBeginTime + ScheduleSources.commonClassStamp[course.timeSpan[0]][0] &&
-                        this.currentTime.getTime() < this.todayBeginTime +
-                        ScheduleSources.commonClassStamp[course.timeSpan[course.timeSpan.length - 1]][1]) {
-                        Text($r('app.string.class_in_session'))
-                          .fontColor($r('app.color.bright_blue'));
-                      } else if (this.currentTime.getTime() >
-                        this.todayBeginTime + ScheduleSources.commonClassStamp[course.timeSpan[course.timeSpan.length - 1]][1]) {
-                        Text($r('app.string.class_end'))
-                          .fontColor($r('app.color.red'));
-                      } else {
-                        Text($r('app.string.class_not_start'))
-                          .fontColor($r('app.color.green'));
-                      }
                     }
-                    .width('50%')
+                    .width('55%')
                     .alignItems(HorizontalAlign.Start)
                     .padding({ right: 10 });
 
@@ -688,318 +770,168 @@ struct Index {
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .visibility(course.location === '' ? Visibility.None : Visibility.Visible);
 
-                      Text(`\udb80\udfdc ${ScheduleSources.commonClassTime[course.timeSpan[0]][0]}~${ScheduleSources.commonClassTime[course.timeSpan[course.timeSpan.length -
-                        1]][1]}`)
+                      Text(`\udb80\udfdc ${ScheduleSources.commonClassTime[course.timeSpan[0]][0]}~${ScheduleSources.commonClassTime[course.timeSpan[course.timeSpan.length - 1]][1]}`)
                         .fontSize(14)
                         .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis });
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
                     }
-                    .width('40%')
+                    .width('45%')
                     .alignItems(HorizontalAlign.Start);
                   }
-                  .width('100%')
-                  .justifyContent(FlexAlign.Start)
-                  .margin({ top: 7, bottom: 7 });
-
-                  if (index < this.todayCourse.length - 1) {
-                    Divider()
-                      .width('90%');
-                  }
-                }
-              });
-              if (this.termState === 3) {
-                Column() {
-                  Image($r('app.media.course_finish_today'))
-                    .height(100)
-                    .draggable(false);
-                  Text($r('app.string.class_finish_today'));
-                }
-                .margin({ top: 12, bottom: 12 });
+                  .width('90%')
+                  .margin({ top: 7, bottom: 7 })
+                });
               }
-            }
-
-
-            if (this.tomorrowCourse.length > 0) {
-              Row() {
-                Text($r('app.string.tomorrow_class'))
-                  .fontSize(15)
-                  .margin({left: 10, right: 10})
-                  .fontColor($r('app.color.pink'));
-                Divider();
-              }
-
-              ForEach(this.tomorrowCourse, (course: ScheduleSources.classAttribute, index) => {
-                if (index > 0) {
-                  Divider()
-                    .width('90%');
-                }
-                Row() {
-                  Column() {
-                    Text(course.name)
-                      .textAlign(TextAlign.Start)
-                      .fontSize(17)
-                      .fontWeight(FontWeight.Bold)
-                      .maxLines(2)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis });
-                  }
-                  .width('55%')
-                  .alignItems(HorizontalAlign.Start)
-                  .padding({ right: 10 });
-
-                  Column() {
-                    Text(`\udb81\uddf3 ${course.teacher}`)
-                      .fontSize(14)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .visibility(course.teacher === '' ? Visibility.None : Visibility.Visible);
-
-                    Text(`\udb80\uddb8 ${course.location}`)
-                      .fontSize(14)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .visibility(course.location === '' ? Visibility.None : Visibility.Visible);
-
-                    Text(`\udb80\udfdc ${ScheduleSources.commonClassTime[course.timeSpan[0]][0]}~${ScheduleSources.commonClassTime[course.timeSpan[course.timeSpan.length - 1]][1]}`)
-                      .fontSize(14)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  }
-                  .width('45%')
-                  .alignItems(HorizontalAlign.Start);
-                }
-                .width('90%')
-                .margin({ top: 7, bottom: 7 })
-              });
             }
           }
+          .justifyContent(FlexAlign.Center)
         }
-        .justifyContent(FlexAlign.Center)
       }
       .width('100%')
-      .borderRadius(20)
-      .margin({ top: 5 })
-      .clip(true)
-      .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
-      .backgroundBlurStyle(BackgroundImage.blurLevel);
+      .margin({ top: 5 });
 
       // 考试信息
       ListItem() {
-        Column() {
-          Row() {
-            Text($r('app.string.exam_detail'))
-              .textAlign(TextAlign.Center)
-              .margin({ left: 36 })
-              .layoutWeight(1)
-              .fontSize(18)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.normal_text'))
-
-            Image($r('app.media.right_arrow'))
-              .height(28)
-              .width(28)
-              .margin({ left: 8 })
-              .objectFit(ImageFit.Contain)
-              .draggable(false)
-          }
-          .height(52)
-          .width('100%')
-          .padding(8)
-          .justifyContent(FlexAlign.SpaceBetween)
-          .stateStyles({
-            normal: { .backgroundColor(Color.Transparent) },
-            clicked: { .backgroundColor($r('app.color.press_background')) }
-          })
-          .onClick(() => {
-            if (this.pageInfo.popToName('ExamDetail') === -1) {
-              this.pageInfo.clear();
-              this.pageInfo.pushPath({ name: 'ExamDetail' });
-            }
-          })
-
-          if (this.showExamDetail) {
-            Divider();
-            if (this.exams.length === 0) {
-              Column() {
-                Image($r('app.media.no_exam1'))
-                  .height(100)
-                  .draggable(false)
-                Text($r('app.string.no_exam_info1'));
+        CardContainer() {
+          Column() {
+            this.cardHeader($r('app.string.exam_detail'), (): void => {
+              if (this.pageInfo.popToName('ExamDetail') === -1) {
+                this.pageInfo.clear();
+                this.pageInfo.pushPath({ name: 'ExamDetail' });
               }
-              .margin({ top: 12, bottom: 12 });
-            } else {
-              ForEach(this.exams, (singleExam: examAttribute, index: number) => {
-                Column() {
-                  Row() {
-                    Text(singleExam.name)
-                      .layoutWeight(1)
-                      .fontSize(18)
-                      .fontWeight(FontWeight.Bold)
-                      .maxLines(2)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .margin({ right: 5 })
+            })
 
-                    if (this.currentTime.getTime() < singleExam.beginTimeStamp) {
-                      Text() {
-                        Span(tools.formatTimeDiff(this.currentTime.getTime(), singleExam.beginTimeStamp, 0).toString())
-                          .fontColor($r('app.color.green'))
-                          .fontSize(22)
-                        Span('天')
-                        Span(tools.formatTimeDiff(this.currentTime.getTime(), singleExam.beginTimeStamp, 1).toString())
-                          .fontColor($r('app.color.hour'))
-                          .fontSize(22)
-                        Span('时')
-                        Span(tools.formatTimeDiff(this.currentTime.getTime(), singleExam.beginTimeStamp, 2).toString())
-                          .fontColor($r('app.color.minute'))
-                          .fontSize(22)
-                        Span('分')
-                      }
-                      .fontSize(14)
-                      .fontColor($r('app.color.transparent_text'))
-                    } else {
-                      Text($r('app.string.exam_processing'))
+            if (this.showExamDetail) {
+              Divider();
+              if (this.exams.length === 0) {
+                this.emptyHint($r('app.media.no_exam1'), $r('app.string.no_exam_info1'));
+              } else {
+                ForEach(this.exams, (singleExam: examAttribute, index: number) => {
+                  Column() {
+                    Row() {
+                      Text(singleExam.name)
                         .layoutWeight(1)
                         .fontSize(18)
-                        .margin({ bottom: 4 })
+                        .fontWeight(FontWeight.Bold)
+                        .maxLines(2)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .margin({ right: 5 })
+
+                      if (this.currentTime.getTime() < singleExam.beginTimeStamp) {
+                        Text() {
+                          Span(tools.formatTimeDiff(this.currentTime.getTime(), singleExam.beginTimeStamp, 0).toString())
+                            .fontColor($r('app.color.green'))
+                            .fontSize(22)
+                          Span('天')
+                          Span(tools.formatTimeDiff(this.currentTime.getTime(), singleExam.beginTimeStamp, 1).toString())
+                            .fontColor($r('app.color.hour'))
+                            .fontSize(22)
+                          Span('时')
+                          Span(tools.formatTimeDiff(this.currentTime.getTime(), singleExam.beginTimeStamp, 2).toString())
+                            .fontColor($r('app.color.minute'))
+                            .fontSize(22)
+                          Span('分')
+                        }
+                        .fontSize(14)
                         .fontColor($r('app.color.transparent_text'))
-                        .textAlign(TextAlign.End);
+                      } else {
+                        Text($r('app.string.exam_processing'))
+                          .layoutWeight(1)
+                          .fontSize(18)
+                          .margin({ bottom: 4 })
+                          .fontColor($r('app.color.transparent_text'))
+                          .textAlign(TextAlign.End);
+                      }
                     }
+                    .alignItems(VerticalAlign.Top)
+                    .width('100%')
+
+                    Text('\udb81\ude5a ' + singleExam.type)
+                      .fontSize(15)
+                    Text('\udb80\udfdc ' + singleExam.date)
+                      .fontSize(15)
+                      .visibility(singleExam.date === '' ? Visibility.None : Visibility.Visible);
+                    Text('\udb80\uddb8 ' + singleExam.campus + singleExam.building + singleExam.classroom)
+                      .fontSize(15)
+                      .visibility(singleExam.campus + singleExam.building + singleExam.classroom === '' ? Visibility.None : Visibility.Visible);
                   }
-                  .alignItems(VerticalAlign.Top)
-                  .width('100%')
+                  .padding({ left: 15, right: 15 })
+                  .margin({ top: 7, bottom: 7 })
+                  .alignItems(HorizontalAlign.Start)
+                  .borderRadius(20);
 
-                  Text('\udb81\ude5a ' + singleExam.type)
-                    .fontSize(15)
-                  Text('\udb80\udfdc ' + singleExam.date)
-                    .fontSize(15)
-                    .visibility(singleExam.date === '' ? Visibility.None : Visibility.Visible);
-                  Text('\udb80\uddb8 ' + singleExam.campus + singleExam.building + singleExam.classroom)
-                    .fontSize(15)
-                    .visibility(singleExam.campus + singleExam.building + singleExam.classroom === '' ? Visibility.None : Visibility.Visible);
-                }
-                .padding({ left: 15, right: 15 })
-                .margin({ top: 7, bottom: 7 })
-                .alignItems(HorizontalAlign.Start)
-                .borderRadius(20);
-
-                if (index < this.exams.length - 1) {
-                  Divider().padding({ left: 15, right: 15 });
-                }
-              })
+                  if (index < this.exams.length - 1) {
+                    Divider().padding({ left: 15, right: 15 });
+                  }
+                })
+              }
             }
           }
         }
       }
       .width('100%')
-      .borderRadius(20)
-      .margin({ top: 5 })
-      .clip(true)
-      .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
-      .backgroundBlurStyle(BackgroundImage.blurLevel);
+      .margin({ top: 5 });
 
 
       ListItem() {
-        Column() {
-          Row() {
-            Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-              Image($r('app.media.refresh'))
-                .height(20)
-                .width(20)
-                .draggable(false)
-            }
-            .height(36)
-            .width(36)
-            .visibility(this.showTodo ? Visibility.Visible : Visibility.Hidden)
-            .onClick(() => this.refreshTodo())
-
-            Text($r('app.string.todo_card_title'))
-              .textAlign(TextAlign.Center)
-              .layoutWeight(1)
-              .fontSize(18)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.normal_text'))
-
-            Image($r('app.media.right_arrow'))
-              .height(28)
-              .width(28)
-              .margin({ left: 8 })
-              .objectFit(ImageFit.Contain)
-              .draggable(false)
-          }
-          .height(52)
-          .width('100%')
-          .padding(8)
-          .justifyContent(FlexAlign.SpaceBetween)
-          .stateStyles({
-            normal: { .backgroundColor(Color.Transparent) },
-            clicked: { .backgroundColor($r('app.color.press_background')) }
-          })
-          .onClick(() => {
-            if (this.pageInfo.popToName('Todo') === -1) {
-              this.pageInfo.clear();
-              this.pageInfo.pushPath({ name: 'Todo' });
-            }
-          })
-
-          if (this.showTodo) {
-            Divider();
-            if (this.todoList.length === 0) {
-              Column() {
-                Image($r('app.media.lying_on_lounge'))
-                  .height(100)
-                  .draggable(false);
-                Text($r('app.string.no_todo_info1'))
-                  .textAlign(TextAlign.Center);
+        CardContainer() {
+          Column() {
+            this.cardHeader($r('app.string.todo_card_title'), (): void => {
+              if (this.pageInfo.popToName('Todo') === -1) {
+                this.pageInfo.clear();
+                this.pageInfo.pushPath({ name: 'Todo' });
               }
-              .width('100%')
-              .margin({ top: 12, bottom: 12 });
-            } else {
-              ForEach(this.todoList, (entry: IndexedTodoItem, index: number) => {
-                Column() {
-                  Row() {
-                    Text((entry.item.course ? entry.item.course + '：' : '') + entry.item.text)
-                      .layoutWeight(1)
-                      .fontSize(16)
-                      .fontWeight(FontWeight.Bold)
-                      .maxLines(2)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .decoration({ type: entry.item.done ? TextDecorationType.LineThrough : TextDecorationType.None })
+            }, (): void => this.refreshTodo(), this.showTodo)
 
-                    if (entry.item.type === TodoType.Assignment) {
-                      Text('作业')
-                        .fontSize(12)
-                        .fontColor($r('app.color.bright_blue'))
-                        .margin({ left: 6 })
+            if (this.showTodo) {
+              Divider();
+              if (this.todoList.length === 0) {
+                this.emptyHint($r('app.media.lying_on_lounge'), $r('app.string.no_todo_info1'));
+              } else {
+                ForEach(this.todoList, (entry: IndexedTodoItem, index: number) => {
+                  Column() {
+                    Row() {
+                      Text((entry.item.course ? entry.item.course + '：' : '') + entry.item.text)
+                        .layoutWeight(1)
+                        .fontSize(16)
+                        .fontWeight(FontWeight.Bold)
+                        .maxLines(2)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .decoration({ type: entry.item.done ? TextDecorationType.LineThrough : TextDecorationType.None })
+
+                      if (entry.item.type === TodoType.Assignment) {
+                        Text('作业')
+                          .fontSize(12)
+                          .fontColor($r('app.color.bright_blue'))
+                          .margin({ left: 6 })
+                      }
+                    }
+                    .width('100%')
+                    .alignItems(VerticalAlign.Top)
+
+                    if (this.todoTimeDescription(entry.item) !== '') {
+                      Text(this.todoTimeDescription(entry.item))
+                        .fontSize(13)
+                        .fontColor(getEffectiveTime(entry.item) < this.currentTime.getTime()
+                          ? $r('app.color.red') : $r('app.color.transparent_text'))
+                        .margin({ top: 2 })
                     }
                   }
-                  .width('100%')
-                  .alignItems(VerticalAlign.Top)
+                  .padding({ left: 15, right: 15 })
+                  .margin({ top: 7, bottom: 7 })
+                  .alignItems(HorizontalAlign.Start)
 
-                  if (this.todoTimeDescription(entry.item) !== '') {
-                    Text(this.todoTimeDescription(entry.item))
-                      .fontSize(13)
-                      .fontColor(getEffectiveTime(entry.item) < this.currentTime.getTime()
-                        ? $r('app.color.red') : $r('app.color.transparent_text'))
-                      .margin({ top: 2 })
+                  if (index < this.todoList.length - 1) {
+                    Divider().padding({ left: 15, right: 15 });
                   }
-                }
-                .padding({ left: 15, right: 15 })
-                .margin({ top: 7, bottom: 7 })
-                .alignItems(HorizontalAlign.Start)
-
-                if (index < this.todoList.length - 1) {
-                  Divider().padding({ left: 15, right: 15 });
-                }
-              })
+                })
+              }
             }
           }
         }
       }
       .width('100%')
-      .borderRadius(20)
-      .margin({ top: 5 })
-      .clip(true)
-      .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
-      .backgroundBlurStyle(BackgroundImage.blurLevel);
+      .margin({ top: 5 });
 
       ListItem() {
         Text($r('app.string.not_newest'))
