@@ -1072,6 +1072,16 @@ struct Index {
           clicked: { .backgroundColor($r('app.color.press_background')) }
         })
         .onClick(() => this.dialogController.open())
+
+        ListItem() {
+          this.settingCell(new ItemData(SettingId.AutoSync, $r('app.string.auto_update'), $r('app.media.cloud_sync')))
+        }
+        .height('48vp')
+        .stateStyles({
+          normal: { .backgroundColor(Color.Transparent) },
+          clicked: { .backgroundColor($r('app.color.press_background')) }
+        })
+        .onClick(() => this.settingAction(SettingId.AutoSync))
       }
       .width('100%')
       .divider({
@@ -1141,6 +1151,10 @@ struct Index {
 
       case SettingId.ThemeSetting:
         pushIndexPage(this.pageInfo, 'ThemeSetting', [this.windowRect.width, this.windowRect.height]);
+        break;
+
+      case SettingId.AutoSync:
+        pushIndexPage(this.pageInfo, 'SyncSettings');
         break;
 
       case SettingId.AddDesktopForm:
