@@ -104,13 +104,7 @@ struct SyncSettings {
 
   private refreshRemindRuleLabel(): void {
     const rules = SecondClassReminder.getRules();
-    if (rules.length === 0) {
-      this.remindRuleLabel = '不筛选';
-    } else if (rules.length === 1) {
-      this.remindRuleLabel = rules[0].name;
-    } else {
-      this.remindRuleLabel = `${rules.length} 条规则`;
-    }
+    this.remindRuleLabel = `${rules.length} 条规则`;
   }
 
   private notifyRemindChanged(): void {
@@ -473,7 +467,7 @@ struct SyncSettings {
 
             SyncToggleRow({
               title: '第二课堂提醒',
-              desc: '未报名项目命中规则时在首页提示；只在 App 内展示，不发送系统通知',
+              desc: '未报名项目命中规则时在首页提示。请注意，不会发送系统通知',
               isOn: this.secondClassRemind,
               accentColor: this.accentColor(),
               onToggle: (value: boolean) => {
