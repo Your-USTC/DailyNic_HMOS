@@ -105,6 +105,7 @@ struct Index {
   @State webBackPress: boolean = UnifiedPreferences.getBoolSync('webBackPress', true);
   @State currentTime: Date = new Date();
   private autoRefreshTimer: number = -1;
+  private autoRefreshAlignTimer: number = -1;
   private autoSyncTimer: number = -1;
   private autoSyncListener: ((sourceId: string) => void) | null = null;
 
@@ -117,18 +118,30 @@ struct Index {
 
   onPageHide(): void {
     console.log('test!!!')
+    this.clearAutoRefreshTimers();
+  }
+
+  private clearAutoRefreshTimers(): void {
+    if (this.autoRefreshAlignTimer !== -1) {
+      clearTimeout(this.autoRefreshAlignTimer);
+      this.autoRefreshAlignTimer = -1;
+    }
     if (this.autoRefreshTimer !== -1) {
       clearInterval(this.autoRefreshTimer);
+      this.autoRefreshTimer = -1;
     }
   }
 
   private scheduleAutoRefresh(): void {
+    // 先清掉上一次排定的定时器，避免 onPageShow 多次触发时叠加
+    this.clearAutoRefreshTimers();
     // 计算到下一个整分钟（0秒）的延迟
     console.log('test!!!')
     const now = new Date();
     const delay = (60 - now.getSeconds()) * 1000 - now.getMilliseconds();
-    setTimeout(() => {
+    this.autoRefreshAlignTimer = setTimeout(() => {
       console.log('test!!!')
+      this.autoRefreshAlignTimer = -1;
       this.refreshInfo();
       // 之后每60秒刷新一次
       this.autoRefreshTimer = setInterval(() => {
@@ -215,6 +228,7 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.clearAutoRefreshTimers();
     if (this.autoSyncTimer !== -1) {
       clearTimeout(this.autoSyncTimer);
       this.autoSyncTimer = -1;
