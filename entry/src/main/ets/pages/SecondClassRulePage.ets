@@ -7,6 +7,7 @@ import {
 } from '../utils/SecondClassReminder';
 import BackgroundImage, { presetColor } from '../utils/BgImageManager';
 import { hostContext } from '../constants/BasicConstants';
+import MessageDialog from '../view/MessageDialog';
 
 const WEEKDAY_LABELS: string[] = ['日', '一', '二', '三', '四', '五', '六'];
 
@@ -32,6 +33,25 @@ struct SecondClassRulePage {
   @State customStart: string = '18:00';
   @State customEnd: string = '22:00';
   @State selectedModuleKeys: string[] = [];
+  msgDialogController?: CustomDialogController;
+  private editorBaseline: string = '';
+  menuItems: Array<NavigationMenuItem> = [
+    {
+      value: '添加规则',
+      icon: $r('app.media.plus_square'),
+      action: () => {
+        this.openNew();
+      }
+    },
+    {
+      value: '规则说明',
+      icon: $r('app.media.info_circle'),
+      action: () => {
+        this.showRulesNotice = true;
+      }
+    }
+  ];
+  @State showRulesNotice: boolean = false;
 
   aboutToAppear(): void {
     this.reload();
@@ -59,6 +79,43 @@ struct SecondClassRulePage {
 
   private clauseOf(rule: SecondClassRule): SecondClassClause {
     return rule.clauses.length > 0 ? rule.clauses[0] : {};
+  }
+
+  private moduleLabel(key: string): string {
+    for (let i = 0; i < this.modules.length; i++) {
+      if (this.modules[i].key === key) {
+        return this.modules[i].name;
+      }
+    }
+    return key;
+  }
+
+  /** 规则主体逐行展示原子条件；与编辑器中「时间 + 模块 + 关键词」的合取语义一致 */
+  private clauseLines(rule: SecondClassRule): string[] {
+    const clause = this.clauseOf(rule);
+    const lines: string[] = [];
+    const keys = clause.moduleKeys;
+    if (keys !== undefined && keys.length > 0) {
+      const names: string[] = [];
+      for (let i = 0; i < keys.length; i++) {
+        names.push(this.moduleLabel(keys[i]));
+      }
+      lines.push(`模块=${names.join('、')}`);
+    }
+    lines.push(`时间=${SecondClassReminder.describeTime(clause)}`);
+    const keywords = clause.keywords;
+    if (keywords !== undefined && keywords.length > 0) {
+      lines.push(`关键词包含「${keywords.join('」「')}」`);
+    }
+    return lines;
+  }
+
+  /**
+   * 列表 key 必须随展示内容变化：ForEach 对相同 key 直接复用旧组件，
+   * 编辑规则后 id 不变会导致列表停留在旧内容。
+   */
+  private ruleKey(rule: SecondClassRule): string {
+    return `${rule.id}|${this.clauseLines(rule).join('\n')}`;
   }
 
   private containsKey(keys: string[], key: string): boolean {
@@ -125,32 +182,37 @@ struct SecondClassRulePage {
     this.persist(next);
   }
 
-  private confirmDelete(rule: SecondClassRule): void {
-    this.getUIContext().showAlertDialog({
-      title: '删除提醒规则',
-      message: `确定删除「${rule.name}」？`,
-      autoCancel: true,
-      alignment: DialogAlignment.Center,
-      gridCount: 4,
-      primaryButton: {
-        value: $r('app.string.cancel'),
-        action: () => {
-        }
-      },
-      secondaryButton: {
-        value: '删除',
-        style: DialogButtonStyle.HIGHLIGHT,
-        action: () => {
+  private confirmDeleteEditing(): void {
+    const id = this.editingId;
+    let target: SecondClassRule | null = null;
+    for (let i = 0; i < this.rules.length; i++) {
+      if (this.rules[i].id === id) {
+        target = this.rules[i];
+        break;
+      }
+    }
+    if (target === null) {
+      return;
+    }
+    const rule = target;
+    this.msgDialogController = new CustomDialogController({
+      builder: MessageDialog({
+        message: `确定删除「${rule.name}」？`,
+        onConfirm: () => {
           const next: SecondClassRule[] = [];
           for (let i = 0; i < this.rules.length; i++) {
-            if (this.rules[i].id !== rule.id) {
+            if (this.rules[i].id !== id) {
               next.push(this.rules[i]);
             }
           }
           this.persist(next);
+          this.showEditor = false;
         }
-      }
+      }),
+      autoCancel: true,
+      gridCount: 4
     });
+    this.msgDialogController.open();
   }
 
   private openNew(): void {
@@ -161,6 +223,7 @@ struct SecondClassRulePage {
     this.customStart = '18:00';
     this.customEnd = '22:00';
     this.selectedModuleKeys = [];
+    this.editorBaseline = this.editorSnapshot();
     this.showEditor = true;
   }
 
@@ -187,12 +250,8 @@ struct SecondClassRulePage {
       this.customStart = windows[0].start;
       this.customEnd = windows[0].end;
     }
+    this.editorBaseline = this.editorSnapshot();
     this.showEditor = true;
-  }
-
-  private usesWeekWindows(): boolean {
-    return this.timeOptionId === TIME_OPTION_CUSTOM ||
-      SecondClassReminder.windowsOfOption(this.timeOptionId).length > 0;
   }
 
   private pickTimeOption(): void {
@@ -276,14 +335,7 @@ struct SecondClassRulePage {
     if (keys !== undefined && keys.length > 0) {
       const names: string[] = [];
       for (let i = 0; i < keys.length; i++) {
-        let label = keys[i];
-        for (let j = 0; j < this.modules.length; j++) {
-          if (this.modules[j].key === keys[i]) {
-            label = this.modules[j].name;
-            break;
-          }
-        }
-        names.push(label);
+        names.push(this.moduleLabel(keys[i]));
       }
       parts.push(names.join('、'));
     }
@@ -321,203 +373,228 @@ struct SecondClassRulePage {
     this.showEditor = false;
   }
 
+  private editorSnapshot(): string {
+    return [
+      this.keywordText,
+      this.timeOptionId,
+      this.customWeekdays.join(','),
+      this.customStart,
+      this.customEnd,
+      this.selectedModuleKeys.join(',')
+    ].join('|');
+  }
+
+  /** 请求关闭编辑弹窗；有未保存的更改时先确认，dismissSheet 来自 bindSheet 的交互关闭拦截 */
+  private requestCloseEditor(dismissSheet?: DismissSheetAction): void {
+    const close = (): void => {
+      if (dismissSheet !== undefined) {
+        dismissSheet.dismiss();
+      } else {
+        this.showEditor = false;
+      }
+    };
+    if (this.editorSnapshot() === this.editorBaseline) {
+      close();
+      return;
+    }
+    this.msgDialogController = new CustomDialogController({
+      builder: MessageDialog({
+        message: '更改尚未保存，确定退出吗？',
+        onConfirm: () => close()
+      }),
+      autoCancel: true,
+      gridCount: 4
+    });
+    this.msgDialogController.open();
+  }
+
   private cardBackground(): ResourceColor {
     return BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000';
   }
 
   @Builder
-  ruleRow(rule: SecondClassRule) {
-    Row({ space: 8 }) {
-      Column({ space: 3 }) {
-        Text(rule.name)
-          .fontSize(16)
-          .fontColor($r('app.color.normal_text'))
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(rule.enabled ? '已启用 · 点击编辑' : '已停用 · 点击编辑')
-          .fontSize(12)
-          .fontColor($r('app.color.transparent_text'))
+  ruleRow(rule: SecondClassRule, index: number) {
+    Row({ space: 10 }) {
+      Row({ space: 10 }) {
+        Column() {
+          Text() {
+            Span('规则\n')
+              .fontSize(13)
+              .fontColor($r('app.color.transparent_text'))
+            Span((index + 1).toString())
+              .fontSize(30)
+              .fontWeight(FontWeight.Bolder)
+              .fontColor($r('app.color.normal_text'))
+          }
+          .textAlign(TextAlign.Center)
+        }
+        .width(56)
+        .justifyContent(FlexAlign.Center)
+
+        Column({ space: 2 }) {
+          ForEach(this.clauseLines(rule), (line: string, idx: number) => {
+            Text() {
+              Span(idx > 0 ? '且  ' : '')
+                .fontColor(idx > 0 ? this.accentColor() : $r('app.color.normal_text'))
+                .fontWeight(idx > 0 ? FontWeight.Medium : FontWeight.Normal)
+              Span(line)
+            }
+            .fontSize(16)
+            .lineHeight(23)
+            .fontColor($r('app.color.normal_text'))
+          }, (line: string, idx: number) => `${idx}#${line}`)
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
       }
-      .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
       .onClick(() => this.openEdit(rule))
 
       Toggle({ type: ToggleType.Switch, isOn: rule.enabled })
         .selectedColor(this.accentColor())
         .onChange((value: boolean) => this.setEnabled(rule, value))
-
-      Text('删除')
-        .fontSize(13)
-        .fontColor($r('app.color.red'))
-        .padding({ left: 6, right: 4, top: 8, bottom: 8 })
-        .onClick(() => this.confirmDelete(rule))
     }
     .width('100%')
-    .padding({ left: 16, right: 12, top: 12, bottom: 12 })
-  }
-
-  @Builder
-  timeOptionRow() {
-    Row({ space: 8 }) {
-      Text('时间')
-        .fontSize(15)
-        .fontColor($r('app.color.normal_text'))
-        .layoutWeight(1)
-      Text(SecondClassReminder.timeOptionLabel(this.timeOptionId))
-        .fontSize(14)
-        .fontColor($r('app.color.transparent_text'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .constraintSize({ maxWidth: '60%' })
-      Image($r('app.media.right_arrow'))
-        .width('12vp')
-        .height('12vp')
-        .draggable(false)
-    }
-    .width('100%')
-    .padding({ top: 10, bottom: 10 })
-    .onClick(() => this.pickTimeOption())
-  }
-
-  @Builder
-  clockRow(title: string, isStart: boolean) {
-    Row({ space: 8 }) {
-      Text(title)
-        .fontSize(15)
-        .fontColor($r('app.color.normal_text'))
-        .layoutWeight(1)
-      Text(isStart ? this.customStart : this.customEnd)
-        .fontSize(14)
-        .fontColor($r('app.color.transparent_text'))
-      Image($r('app.media.right_arrow'))
-        .width('12vp')
-        .height('12vp')
-        .draggable(false)
-    }
-    .width('100%')
-    .padding({ top: 10, bottom: 10 })
-    .onClick(() => this.pickClock(isStart))
-  }
-
-  @Builder
-  weekdayChip(day: number) {
-    Text(WEEKDAY_LABELS[day])
-      .fontSize(14)
-      .fontColor(this.containsDay(this.customWeekdays, day) ? Color.White : $r('app.color.normal_text'))
-      .width(36)
-      .height(36)
-      .textAlign(TextAlign.Center)
-      .borderRadius(18)
-      .backgroundColor(this.containsDay(this.customWeekdays, day) ?
-        this.accentColor() : $r('app.color.list_item_count_background'))
-      .margin({ right: 6, top: 4 })
-      .onClick(() => this.toggleWeekday(day))
-  }
-
-  @Builder
-  moduleChip(module: SecondClassModule) {
-    Text(module.name)
-      .fontSize(14)
-      .fontColor(this.containsKey(this.selectedModuleKeys, module.key) ?
-        Color.White : $r('app.color.normal_text'))
-      .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-      .borderRadius(16)
-      .backgroundColor(this.containsKey(this.selectedModuleKeys, module.key) ?
-        this.accentColor() : $r('app.color.list_item_count_background'))
-      .margin({ right: 8, top: 6 })
-      .onClick(() => this.toggleModule(module.key))
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: 10, right: 12, top: 10, bottom: 10 })
   }
 
   @Builder
   editorSheet() {
-    Column({ space: 12 }) {
-      Row() {
+    Column() {
+      Row({ space: 5 }) {
         Text(this.editingId === '' ? '添加提醒规则' : '编辑提醒规则')
-          .fontSize(18)
+          .fontSize(24)
           .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.normal_text'))
           .layoutWeight(1)
-        Text('取消')
-          .fontSize(14)
-          .fontColor($r('app.color.transparent_text'))
-          .padding(6)
-          .onClick(() => {
-            this.showEditor = false;
-          })
+          .margin({ left: 8 })
+
+        if (this.editingId !== '') {
+          Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+            Image($r('app.media.trash_red'))
+              .width(24)
+              .height(24)
+              .draggable(false)
+          }
+          .width(42)
+          .height(42)
+          .onClick(() => this.confirmDeleteEditing())
+        }
+
+        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+          Image($r('app.media.close'))
+            .width(24)
+            .height(24)
+            .draggable(false)
+        }
+        .width(42)
+        .height(42)
+        .onClick(() => {
+          this.requestCloseEditor();
+        })
+
+        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+          Image(this.editingId === '' ? $r('app.media.checkmark') : $r('app.media.save'))
+            .width(24)
+            .height(24)
+            .draggable(false)
+        }
+        .width(42)
+        .height(42)
+        .onClick(() => this.saveRule())
       }
       .width('100%')
+      .margin({ bottom: 10 })
 
       Scroll() {
-        Column({ space: 12 }) {
-          Column({ space: 6 }) {
-            Text('关键词')
-              .fontSize(13)
-              .fontColor($r('app.color.transparent_text'))
-              .width('100%')
-            TextInput({ text: this.keywordText, placeholder: '标题或地点包含的词，多个用空格或逗号分隔' })
-              .fontSize(15)
-              .backgroundColor($r('app.color.list_item_count_background'))
-              .borderRadius(12)
+        Column() {
+          Row() {
+            Text('关键词：')
+            TextInput({ text: this.keywordText, placeholder: '标题或地点 用空格/逗号分隔' })
+              .layoutWeight(1)
+              .textOverflow(TextOverflow.Ellipsis)
               .onChange((value: string) => {
                 this.keywordText = value;
               })
-            Text('命中标题或地点中的任意一个关键词即可；留空表示不限制')
-              .fontSize(12)
-              .fontColor($r('app.color.transparent_text'))
-              .width('100%')
           }
           .width('100%')
-          .padding(12)
-          .alignItems(HorizontalAlign.Start)
-          .backgroundColor(this.cardBackground())
-          .backgroundBlurStyle(BackgroundImage.blurLevel)
-          .borderRadius(16)
+          .margin({ bottom: 8 })
 
-          Column() {
-            this.timeOptionRow()
-            if (this.timeOptionId === TIME_OPTION_CUSTOM) {
-              Divider()
-                .strokeWidth('0.6vp')
-                .color($r('sys.color.comp_divider'))
+          Row() {
+            Text('时间：')
+              .layoutWeight(1)
+            Text(SecondClassReminder.timeOptionLabel(this.timeOptionId))
+              .fontSize(14)
+              .fontColor(this.accentColor())
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+              .borderRadius(16)
+              .backgroundColor($r('app.color.list_item_count_background'))
+              .border({ width: 1, color: this.accentColor() })
+              .onClick(() => this.pickTimeOption())
+          }
+          .width('100%')
+          .margin({ bottom: 5 })
+
+          if (this.timeOptionId === TIME_OPTION_CUSTOM) {
+            Column() {
               Text('星期')
-                .fontSize(13)
-                .fontColor($r('app.color.transparent_text'))
-                .width('100%')
-                .margin({ top: 8 })
+                .margin({ bottom: 5 })
               Flex({ wrap: FlexWrap.Wrap }) {
                 ForEach([0, 1, 2, 3, 4, 5, 6], (day: number) => {
-                  this.weekdayChip(day)
+                  Row() {
+                    Checkbox({ name: `second_class_weekday_${day}` })
+                      .shape(CheckBoxShape.ROUNDED_SQUARE)
+                      .select(this.containsDay(this.customWeekdays, day))
+                      .selectedColor(this.accentColor())
+                      .onChange((isOn: boolean) => this.toggleWeekday(day))
+                    Text(WEEKDAY_LABELS[day])
+                      .fontSize(14)
+                  }
+                  .margin({ right: 16, bottom: 4 })
                 }, (day: number) => `${day}`)
               }
               .width('100%')
-              this.clockRow('开始时间', true)
-              this.clockRow('结束时间', false)
-              Text('结束时间不晚于开始时间时按跨零点处理')
-                .fontSize(12)
-                .fontColor($r('app.color.transparent_text'))
-                .width('100%')
-                .padding({ bottom: 6 })
             }
-            if (this.usesWeekWindows()) {
-              Text('星期时段只在未来 14 天内匹配')
-                .fontSize(12)
-                .fontColor($r('app.color.transparent_text'))
-                .width('100%')
-                .padding({ bottom: 6 })
-            }
-          }
-          .width('100%')
-          .padding({ left: 12, right: 12, top: 4, bottom: 4 })
-          .alignItems(HorizontalAlign.Start)
-          .backgroundColor(this.cardBackground())
-          .backgroundBlurStyle(BackgroundImage.blurLevel)
-          .borderRadius(16)
+            .alignItems(HorizontalAlign.Start)
+            .width('100%')
+            .margin({ bottom: 5 })
 
-          Column({ space: 4 }) {
+            Row() {
+              Text('开始时间')
+                .layoutWeight(1)
+              Text(this.customStart)
+                .fontSize(14)
+                .fontColor(this.accentColor())
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .borderRadius(16)
+                .backgroundColor($r('app.color.list_item_count_background'))
+                .border({ width: 1, color: this.accentColor() })
+                .onClick(() => this.pickClock(true))
+            }
+            .width('100%')
+            .margin({ bottom: 5 })
+
+            Row() {
+              Text('结束时间')
+                .layoutWeight(1)
+              Text(this.customEnd)
+                .fontSize(14)
+                .fontColor(this.accentColor())
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .borderRadius(16)
+                .backgroundColor($r('app.color.list_item_count_background'))
+                .border({ width: 1, color: this.accentColor() })
+                .onClick(() => this.pickClock(false))
+            }
+            .width('100%')
+            .margin({ bottom: 8 })
+          }
+
+          Column() {
             Text('模块')
-              .fontSize(13)
-              .fontColor($r('app.color.transparent_text'))
-              .width('100%')
+              .margin({ bottom: 5 })
             if (this.modules.length === 0) {
               Text('暂无可选模块，请先在设置页同步第二课堂快照')
                 .fontSize(12)
@@ -526,118 +603,155 @@ struct SecondClassRulePage {
             } else {
               Flex({ wrap: FlexWrap.Wrap }) {
                 ForEach(this.modules, (module: SecondClassModule) => {
-                  this.moduleChip(module)
+                  Row() {
+                    Checkbox({ name: `second_class_module_${module.key}` })
+                      .shape(CheckBoxShape.ROUNDED_SQUARE)
+                      .select(this.containsKey(this.selectedModuleKeys, module.key))
+                      .selectedColor(this.accentColor())
+                      .onChange((isOn: boolean) => this.toggleModule(module.key))
+                    Text(module.name)
+                      .fontSize(14)
+                  }
+                  .margin({ right: 16, bottom: 4 })
                 }, (module: SecondClassModule) => module.key)
               }
               .width('100%')
             }
-            Text('不选表示不限模块')
-              .fontSize(12)
-              .fontColor($r('app.color.transparent_text'))
-              .width('100%')
           }
-          .width('100%')
-          .padding(12)
           .alignItems(HorizontalAlign.Start)
-          .backgroundColor(this.cardBackground())
-          .backgroundBlurStyle(BackgroundImage.blurLevel)
-          .borderRadius(16)
-
-          Text('规则之间取或：命中任一规则都会在首页提示；只筛选未报名且未结束的项目。')
-            .fontSize(12)
-            .fontColor($r('app.color.transparent_text'))
-            .width('100%')
-            .padding({ left: 4, right: 4 })
+          .width('100%')
+          .margin({ bottom: 8 })
         }
-        .width('100%')
+        .width('90%')
+        .margin({ bottom: 16 })
+        .alignItems(HorizontalAlign.Start)
       }
+      .fadingEdge(true)
       .width('100%')
       .layoutWeight(1)
+      .align(Alignment.Top)
       .scrollBar(BarState.Auto)
-
-      Button('保存规则', { buttonStyle: ButtonStyleMode.NORMAL })
-        .width('100%')
-        .height(40)
-        .fontSize(16)
-        .fontColor(Color.White)
-        .backgroundColor(this.accentColor())
-        .onClick(() => this.saveRule())
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
     }
     .width('100%')
     .height('100%')
-    .padding({ left: 16, right: 16, top: 8, bottom: 16 })
-    .backgroundColor($r('app.color.normal_background'))
+    .padding({ top: 16, left: 16, right: 16 })
+  }
+
+  @Builder
+  noticeTitle(title: string) {
+    Text(title)
+      .fontSize(15)
+      .fontWeight(FontWeight.Medium)
+      .margin({ top: 12, bottom: 4 })
+  }
+
+  @Builder
+  noticeBody(text: string) {
+    Text(text)
+      .fontSize(12)
+      .lineHeight(19)
+      .opacity(0.85)
+  }
+
+  @Builder
+  rulesNotice() {
+    Column() {
+      this.noticeTitle('〓规则用途〓')
+      this.noticeBody('1. 命中此处规则的第二课堂项目将会出现在首页提醒。\n2. 整体逻辑按照与或式判断：单个规则内部全部满足，且满足规则列表中的任一条目即可。\n3. 可添加多条规则，命中结果按规则名分组。\n4. 此外，只筛选未报名且未结束的项目。')
+
+      this.noticeTitle('〓关键词〓')
+      this.noticeBody('1. 命中标题或地点中的任意一个关键词即可。\n2. 留空表示不限制。')
+
+      this.noticeTitle('〓时间与模块〓')
+      this.noticeBody('1. 不选模块表示不限模块。\n2. 星期时段只在未来 14 天内匹配。\n3. 结束时间不晚于开始时间时，自动视为跨天。')
+    }
+    .padding({ left: 16, right: 16, bottom: 16 })
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 
   build() {
     NavDestination() {
-      List({ space: 10 }) {
-        ListItem() {
-          Text('规则决定首页提醒哪些未报名项目；可添加多条，命中结果按规则名分组。')
-            .fontSize(12)
-            .fontColor($r('app.color.transparent_text'))
-            .width('100%')
-            .padding({ left: 4, right: 4, top: 4 })
-        }
-
+      Column() {
         if (this.rules.length === 0) {
-          ListItem() {
-            Text('暂无提醒规则，添加后将按「时间 + 模块 + 关键词」筛选未报名项目。')
-              .fontSize(13)
-              .fontColor($r('app.color.transparent_text'))
-              .width('100%')
-              .textAlign(TextAlign.Center)
-              .padding(16)
+          Column() {
+            Column() {
+              Image($r('app.media.thinking'))
+                .width(128)
+                .interpolation(ImageInterpolation.Medium)
+                .draggable(false)
+                .margin({ bottom: 6 })
+              Text('还没有提醒规则')
+                .fontSize(18)
+                .textAlign(TextAlign.Center)
+            }
+            .justifyContent(FlexAlign.Center)
+            .backgroundBlurStyle(BackgroundImage.blurLevel)
+            .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.normal_background') : undefined)
+            .padding({
+              top: 5,
+              left: 10,
+              right: 10,
+              bottom: 10
+            })
+            .borderRadius(12)
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+        } else {
+          List({ space: 10 }) {
+            ForEach(this.rules, (rule: SecondClassRule, index: number) => {
+              ListItem() {
+                this.ruleRow(rule, index)
+              }
               .backgroundColor(this.cardBackground())
               .backgroundBlurStyle(BackgroundImage.blurLevel)
               .borderRadius(16)
+            }, (rule: SecondClassRule) => this.ruleKey(rule))
           }
+          .width('100%')
+          .layoutWeight(1)
+          .scrollBar(BarState.Auto)
+          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
+          .contentStartOffset(4)
+          .contentEndOffset(16)
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
         }
-
-        ForEach(this.rules, (rule: SecondClassRule) => {
-          ListItem() {
-            this.ruleRow(rule)
-          }
-          .backgroundColor(this.cardBackground())
-          .backgroundBlurStyle(BackgroundImage.blurLevel)
-          .borderRadius(16)
-        }, (rule: SecondClassRule) => rule.id)
-
-        ListItem() {
-          Button('添加规则', { buttonStyle: ButtonStyleMode.NORMAL })
-            .width('100%')
-            .height(40)
-            .fontSize(16)
-            .fontColor(Color.White)
-            .backgroundColor(this.accentColor())
-            .onClick(() => this.openNew())
-        }
-        .margin({ top: 4 })
       }
       .width('100%')
       .height('100%')
-      .scrollBar(BarState.Auto)
-      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
       .padding({ left: 12, right: 12 })
-      .contentStartOffset(4)
-      .contentEndOffset(16)
-      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
       .bindSheet($$this.showEditor, this.editorSheet(), {
-        detents: [SheetSize.LARGE],
+        detents: [SheetSize.MEDIUM, SheetSize.LARGE],
         preferType: SheetType.CENTER,
-        backgroundColor: Color.Transparent,
-        blurStyle: BlurStyle.Regular,
         showClose: false,
-        enableOutsideInteractive: false,
-        enableFloatingDragBar: true,
-        mode: SheetMode.OVERLAY
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+        backgroundColor: '#0000',
+        blurStyle: BlurStyle.Regular,
+        onWillDismiss: (dismissAction: DismissSheetAction) => {
+          this.requestCloseEditor(dismissAction);
+        }
       })
     }
+    .bindSheet($$this.showRulesNotice, this.rulesNotice(), {
+      title: { title: '规则说明' },
+      detents: [SheetSize.FIT_CONTENT],
+      preferType: SheetType.CENTER,
+      backgroundColor: Color.Transparent,
+      blurStyle: BlurStyle.Regular,
+      showClose: true,
+      enableOutsideInteractive: false,
+      enableFloatingDragBar: true,
+      mode: SheetMode.OVERLAY
+    })
     .title('提醒规则', {
       backgroundBlurStyle: BackgroundImage.blurLevel,
       backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : '#0000')
     })
     .backButtonIcon($r('app.media.close'))
+    .menus(this.menuItems)
     .backgroundColor(BackgroundImage.showImage ? '#0000' : $r('app.color.normal_background'))
   }
 }

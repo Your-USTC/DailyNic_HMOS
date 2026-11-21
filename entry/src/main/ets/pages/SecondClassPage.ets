@@ -10,6 +10,51 @@ import { AUTO_SYNC_UPDATED_EVENT } from '../utils/sync/AutoSyncManager';
 
 const YOUNG_URL = 'https://young.ustc.edu.cn/login';
 
+/** 活动卡片数据源：配合 LazyForEach 按需创建卡片，避免一次建满上百个卡片而卡顿 */
+class ActivitySource implements IDataSource {
+  private list: SecondClassActivity[] = [];
+  private listeners: DataChangeListener[] = [];
+
+  totalCount(): number {
+    return this.list.length;
+  }
+
+  getData(index: number): SecondClassActivity {
+    return this.list[index];
+  }
+
+  /** 整表替换并通知重建；刷新与筛选切换时调用 */
+  refresh(list: SecondClassActivity[]): void {
+    this.list = list;
+    for (let i = 0; i < this.listeners.length; i++) {
+      this.listeners[i].onDataReloaded();
+    }
+  }
+
+  registerDataChangeListener(listener: DataChangeListener): void {
+    if (!this.listeners.includes(listener)) {
+      this.listeners.push(listener);
+    }
+  }
+
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    const index = this.listeners.indexOf(listener);
+    if (index >= 0) {
+      this.listeners.splice(index, 1);
+    }
+  }
+}
+
+/** 规则分组区的一行：规则标题行或该规则命中的一条活动 */
+interface GroupRow {
+  key: string;
+  /** null 表示规则标题行 */
+  activity: SecondClassActivity | null;
+  ruleName: string;
+  /** 标题行统计的活动数 */
+  count: number;
+}
+
 @Builder
 export function SecondClassBuilder(name: string, param?: Object) {
   SecondClassPage();
@@ -29,8 +74,10 @@ struct SecondClassPage {
   @State openActivities: SecondClassActivity[] = [];
   @State filtered: SecondClassActivity[] = [];
   @State groups: SecondClassRuleGroup[] = [];
+  @State groupRows: GroupRow[] = [];
   @State showAllOpen: boolean = false;
   @State ruleCount: number = 0;
+  private openSource: ActivitySource = new ActivitySource();
   pathStack: NavPathStack = new NavPathStack();
   private autoSyncListener: ((sourceId: string) => void) | null = null;
 
@@ -75,11 +122,31 @@ struct SecondClassPage {
     }
     this.applied = applied;
     this.openActivities = open;
+    this.refreshOpenSource();
+    this.refreshGroupRows();
     if (this.ruleCount > 0 && UnifiedPreferences.getBoolSync(SECOND_CLASS_REMIND_KEY, false) &&
       evaluation.hits.length > 0) {
       SecondClassReminder.acknowledge(evaluation.hits, this.now);
       hostContext().eventHub.emit(SECOND_CLASS_REMIND_UPDATED_EVENT);
     }
+  }
+
+  private refreshOpenSource(): void {
+    this.openSource.refresh(this.showAllOpen ? this.openActivities : this.filtered);
+  }
+
+  private refreshGroupRows(): void {
+    const rows: GroupRow[] = [];
+    for (let i = 0; i < this.groups.length; i++) {
+      const group = this.groups[i];
+      rows.push({ key: `header-${group.ruleId}`, activity: null, ruleName: group.ruleName,
+        count: group.activities.length });
+      for (let j = 0; j < group.activities.length; j++) {
+        const activity = group.activities[j];
+        rows.push({ key: `${group.ruleId}-${activity.id}`, activity: activity, ruleName: group.ruleName, count: 0 });
+      }
+    }
+    this.groupRows = rows;
   }
 
   private accentColor(): string {
@@ -237,29 +304,22 @@ struct SecondClassPage {
   }
 
   @Builder
-  ruleGroupCard(group: SecondClassRuleGroup) {
-    Column({ space: 8 }) {
+  groupRow(row: GroupRow) {
+    if (row.activity !== null) {
+      this.activityCard(row.activity)
+    } else {
       Row({ space: 6 }) {
-        Text(group.ruleName)
+        Text(row.ruleName)
           .fontSize(14)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.accentColor())
-        Text(`${group.activities.length} 项`)
+        Text(`${row.count} 项`)
           .fontSize(12)
           .fontColor($r('app.color.transparent_text'))
       }
       .width('100%')
-
-      ForEach(group.activities, (activity: SecondClassActivity) => {
-        this.activityCard(activity)
-      })
+      .padding({ left: 8, right: 8, top: 6, bottom: 2 })
     }
-    .width('100%')
-    .padding(12)
-    .alignItems(HorizontalAlign.Start)
-    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.normal_background') : '#0000')
-    .backgroundBlurStyle(BackgroundImage.blurLevel)
-    .borderRadius(20)
   }
 
   private visibleOpen(): SecondClassActivity[] {
@@ -277,11 +337,11 @@ struct SecondClassPage {
           ListItem() {
             this.sectionTitle('符合筛选条件', `共 ${this.filtered.length} 个未报名项目`)
           }
-          ForEach(this.groups, (group: SecondClassRuleGroup) => {
+          ForEach(this.groupRows, (row: GroupRow) => {
             ListItem() {
-              this.ruleGroupCard(group)
+              this.groupRow(row)
             }
-          })
+          }, (row: GroupRow) => row.key)
         }
 
         ListItem() {
@@ -291,7 +351,7 @@ struct SecondClassPage {
           ListItem() {
             this.activityCard(activity)
           }
-        })
+        }, (activity: SecondClassActivity) => activity.id)
 
         ListItem() {
           Row() {
@@ -309,17 +369,19 @@ struct SecondClassPage {
                 .margin({ left: 10 })
                 .onClick(() => {
                   this.showAllOpen = !this.showAllOpen;
+                  this.refreshOpenSource();
                 })
             }
           }
           .width('100%')
           .padding({ left: 8, right: 8, top: 8, bottom: 2 })
         }
-        ForEach(this.visibleOpen(), (activity: SecondClassActivity) => {
+        // 一个 List 只对第一个 LazyForEach 生效，故仅「可报名项目」用懒加载，其余用 ForEach
+        LazyForEach(this.openSource, (activity: SecondClassActivity) => {
           ListItem() {
             this.activityCard(activity)
           }
-        })
+        }, (activity: SecondClassActivity) => activity.id)
         if (this.visibleOpen().length === 0) {
           ListItem() {
             Text(this.ruleCount === 0 ? '暂无可报名项目，可在设置页配置筛选规则' : '当前规则没有命中可报名项目')
