@@ -475,10 +475,13 @@ struct TodoPage {
     } as TodoItem;
   }
 
-  /** 切换完成状态 */
-  toggleDone(indexed: IndexedTodoItem): void {
+  /** 按勾选框上报值写完成状态；值未变化时不落存储，避免 select 回填事件造成振荡 */
+  setDone(indexed: IndexedTodoItem, done: boolean): void {
+    if (indexed.item.done === done) {
+      return;
+    }
     const item = this.copyItem(indexed.item);
-    item.done = !item.done;
+    item.done = done;
     updateItem(indexed.index, item);
     this.refresh();
   }
@@ -588,7 +591,7 @@ struct TodoPage {
         .select(indexed.item.done)
         .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
         .onChange((value: boolean) => {
-          this.toggleDone(indexed);
+          this.setDone(indexed, value);
         });
 
       Column({ space: 5 }) {

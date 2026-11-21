@@ -2,14 +2,15 @@ import { SecondClassModule } from '../utils/SecondClassStorage';
 import * as SecondClassStorage from '../utils/SecondClassStorage';
 import * as SecondClassReminder from '../utils/SecondClassReminder';
 import {
-  SecondClassClause, SecondClassRule, SecondClassWeekWindow, SECOND_CLASS_REMIND_UPDATED_EVENT,
-  TIME_OPTION_ANY, TIME_OPTION_CUSTOM
+  SecondClassClause, SecondClassRule, SecondClassWeekWindow, SECOND_CLASS_REMIND_UPDATED_EVENT
 } from '../utils/SecondClassReminder';
 import BackgroundImage, { presetColor } from '../utils/BgImageManager';
 import { hostContext } from '../constants/BasicConstants';
 import MessageDialog from '../view/MessageDialog';
 
 const WEEKDAY_LABELS: string[] = ['日', '一', '二', '三', '四', '五', '六'];
+const WEEKDAY_CHECKBOX_GROUP: string = 'second_class_weekday';
+const MODULE_CHECKBOX_GROUP: string = 'second_class_module';
 
 @Builder
 export function SecondClassRuleBuilder(name: string, param?: Object) {
@@ -28,7 +29,7 @@ struct SecondClassRulePage {
   @State showEditor: boolean = false;
   @State editingId: string = '';
   @State keywordText: string = '';
-  @State timeOptionId: string = TIME_OPTION_ANY;
+  @State withinDaysText: string = '';
   @State customWeekdays: number[] = [];
   @State customStart: string = '18:00';
   @State customEnd: string = '22:00';
@@ -136,40 +137,81 @@ struct SecondClassRulePage {
     return false;
   }
 
-  private toggleModule(key: string): void {
+  /**
+   * 回填 select 时框架会在重建阶段补发 onChange，所以按上报值写入而非取反；
+   * 值未变化时直接返回，避免在渲染期修改 @State 造成重渲染振荡。
+   */
+  private setModuleSelected(key: string, isOn: boolean): void {
+    if (this.containsKey(this.selectedModuleKeys, key) === isOn) {
+      return;
+    }
     const next: string[] = [];
-    let found = false;
     for (let i = 0; i < this.selectedModuleKeys.length; i++) {
-      if (this.selectedModuleKeys[i] === key) {
-        found = true;
-      } else {
+      if (this.selectedModuleKeys[i] !== key) {
         next.push(this.selectedModuleKeys[i]);
       }
     }
-    if (!found) {
+    if (isOn) {
       next.push(key);
     }
     this.selectedModuleKeys = next;
   }
 
-  private toggleWeekday(day: number): void {
+  private setWeekdaySelected(day: number, isOn: boolean): void {
+    if (this.containsDay(this.customWeekdays, day) === isOn) {
+      return;
+    }
     const next: number[] = [];
-    let found = false;
     for (let i = 0; i < this.customWeekdays.length; i++) {
-      if (this.customWeekdays[i] === day) {
-        found = true;
-      } else {
+      if (this.customWeekdays[i] !== day) {
         next.push(this.customWeekdays[i]);
       }
     }
-    if (!found) {
+    if (isOn) {
       next.push(day);
     }
     next.sort((a: number, b: number): number => a - b);
     this.customWeekdays = next;
   }
 
+  /**
+   * 组的勾选状态由组内 Checkbox 派生；只在整组全选/全不选时批量回写。
+   * 部分选中交给各 Checkbox 的 onChange 合并，避免重建期补发的整组结果覆盖已恢复的选项。
+   */
+  private applyWeekdayGroup(result: CheckboxGroupResult): void {
+    if (result.status === SelectStatus.Part) {
+      return;
+    }
+    const all = result.status === SelectStatus.All;
+    if (all === (this.customWeekdays.length === WEEKDAY_LABELS.length)) {
+      return;
+    }
+    this.customWeekdays = all ? [0, 1, 2, 3, 4, 5, 6] : [];
+  }
+
+  private applyModuleGroup(result: CheckboxGroupResult): void {
+    if (result.status === SelectStatus.Part) {
+      return;
+    }
+    const all = result.status === SelectStatus.All;
+    if (all === (this.selectedModuleKeys.length === this.modules.length)) {
+      return;
+    }
+    if (!all) {
+      this.selectedModuleKeys = [];
+      return;
+    }
+    const next: string[] = [];
+    for (let i = 0; i < this.modules.length; i++) {
+      next.push(this.modules[i].key);
+    }
+    this.selectedModuleKeys = next;
+  }
+
   private setEnabled(rule: SecondClassRule, enabled: boolean): void {
+    if (rule.enabled === enabled) {
+      return;
+    }
     const next: SecondClassRule[] = [];
     for (let i = 0; i < this.rules.length; i++) {
       const item = this.rules[i];
@@ -218,7 +260,7 @@ struct SecondClassRulePage {
   private openNew(): void {
     this.editingId = '';
     this.keywordText = '';
-    this.timeOptionId = TIME_OPTION_ANY;
+    this.withinDaysText = '';
     this.customWeekdays = [];
     this.customStart = '18:00';
     this.customEnd = '22:00';
@@ -232,12 +274,13 @@ struct SecondClassRulePage {
     this.editingId = rule.id;
     this.keywordText = clause.keywords !== undefined ? clause.keywords.join(' ') : '';
     this.selectedModuleKeys = clause.moduleKeys !== undefined ? clause.moduleKeys.slice() : [];
-    this.timeOptionId = SecondClassReminder.timeOptionOfClause(clause);
+    const withinDays = clause.withinDays;
+    this.withinDaysText = withinDays !== undefined && withinDays > 0 ? `${withinDays}` : '';
     this.customWeekdays = [];
     this.customStart = '18:00';
     this.customEnd = '22:00';
     const windows = clause.weekWindows;
-    if (this.timeOptionId === TIME_OPTION_CUSTOM && windows !== undefined && windows.length > 0) {
+    if (windows !== undefined && windows.length > 0) {
       const days: number[] = [];
       for (let i = 0; i < windows.length; i++) {
         const weekday = windows[i].weekday;
@@ -252,30 +295,6 @@ struct SecondClassRulePage {
     }
     this.editorBaseline = this.editorSnapshot();
     this.showEditor = true;
-  }
-
-  private pickTimeOption(): void {
-    const options = SecondClassReminder.timeOptions();
-    const labels: string[] = [];
-    let selected = 0;
-    for (let i = 0; i < options.length; i++) {
-      labels.push(options[i].label);
-      if (options[i].id === this.timeOptionId) {
-        selected = i;
-      }
-    }
-    this.getUIContext().showTextPickerDialog({
-      range: labels,
-      selected: selected,
-      canLoop: false,
-      onAccept: (value: TextPickerResult) => {
-        const index: number = typeof value.index === 'number' ? value.index : value.index[0];
-        this.timeOptionId = options[index].id;
-        if (this.timeOptionId === TIME_OPTION_CUSTOM && this.customWeekdays.length === 0) {
-          this.customWeekdays = [1, 2, 3, 4, 5];
-        }
-      }
-    });
   }
 
   private pickClock(isStart: boolean): void {
@@ -306,25 +325,20 @@ struct SecondClassRulePage {
     if (this.selectedModuleKeys.length > 0) {
       clause.moduleKeys = this.selectedModuleKeys.slice();
     }
-    const withinDays = SecondClassReminder.withinDaysOfOption(this.timeOptionId);
-    if (withinDays > 0) {
-      clause.withinDays = withinDays;
-    }
-    if (this.timeOptionId === TIME_OPTION_CUSTOM) {
-      if (this.customWeekdays.length === 0) {
-        this.toast('请至少选择一个星期');
+    const withinText = this.withinDaysText.trim();
+    if (withinText !== '') {
+      if (!/^\d+$/.test(withinText) || Number(withinText) <= 0) {
+        this.toast('天数需为正整数');
         return null;
       }
+      clause.withinDays = Number(withinText);
+    }
+    if (this.customWeekdays.length > 0) {
       const windows: SecondClassWeekWindow[] = [];
       for (let i = 0; i < this.customWeekdays.length; i++) {
         windows.push({ weekday: this.customWeekdays[i], start: this.customStart, end: this.customEnd });
       }
       clause.weekWindows = windows;
-    } else {
-      const windows = SecondClassReminder.windowsOfOption(this.timeOptionId);
-      if (windows.length > 0) {
-        clause.weekWindows = windows;
-      }
     }
     return clause;
   }
@@ -376,7 +390,7 @@ struct SecondClassRulePage {
   private editorSnapshot(): string {
     return [
       this.keywordText,
-      this.timeOptionId,
+      this.withinDaysText,
       this.customWeekdays.join(','),
       this.customStart,
       this.customEnd,
@@ -521,45 +535,51 @@ struct SecondClassRulePage {
           .margin({ bottom: 8 })
 
           Row() {
-            Text('时间：')
+            Text('在')
               .layoutWeight(1)
-            Text(SecondClassReminder.timeOptionLabel(this.timeOptionId))
-              .fontSize(14)
-              .fontColor(this.accentColor())
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-              .borderRadius(16)
-              .backgroundColor($r('app.color.list_item_count_background'))
-              .border({ width: 1, color: this.accentColor() })
-              .onClick(() => this.pickTimeOption())
+            TextInput({ text: this.withinDaysText, placeholder: '不限' })
+              .type(InputType.Number)
+              .width(72)
+              .textAlign(TextAlign.Center)
+              .onChange((value: string) => {
+                this.withinDaysText = value;
+              })
+            Text('天内开始')
+              .margin({ left: 6 })
           }
           .width('100%')
           .margin({ bottom: 5 })
 
-          if (this.timeOptionId === TIME_OPTION_CUSTOM) {
-            Column() {
-              Text('星期')
-                .margin({ bottom: 5 })
-              Flex({ wrap: FlexWrap.Wrap }) {
-                ForEach([0, 1, 2, 3, 4, 5, 6], (day: number) => {
-                  Row() {
-                    Checkbox({ name: `second_class_weekday_${day}` })
-                      .shape(CheckBoxShape.ROUNDED_SQUARE)
-                      .select(this.containsDay(this.customWeekdays, day))
-                      .selectedColor(this.accentColor())
-                      .onChange((isOn: boolean) => this.toggleWeekday(day))
-                    Text(WEEKDAY_LABELS[day])
-                      .fontSize(14)
-                  }
-                  .margin({ right: 16, bottom: 4 })
-                }, (day: number) => `${day}`)
+          Column() {
+            Row() {
+              Text('星期时段')
+                .layoutWeight(1)
+              Row() {
+                CheckboxGroup({ group: WEEKDAY_CHECKBOX_GROUP })
+                  .checkboxShape(CheckBoxShape.ROUNDED_SQUARE)
+                  .selectedColor(this.accentColor())
+                  .onChange((result: CheckboxGroupResult) => this.applyWeekdayGroup(result))
+                Text('全选')
+                  .fontSize(14)
               }
-              .width('100%')
             }
-            .alignItems(HorizontalAlign.Start)
             .width('100%')
             .margin({ bottom: 5 })
+            Flex({ wrap: FlexWrap.Wrap }) {
+              ForEach([0, 1, 2, 3, 4, 5, 6], (day: number) => {
+                Row() {
+                  Checkbox({ name: `second_class_weekday_${day}`, group: WEEKDAY_CHECKBOX_GROUP })
+                    .shape(CheckBoxShape.ROUNDED_SQUARE)
+                    .select(this.containsDay(this.customWeekdays, day))
+                    .selectedColor(this.accentColor())
+                    .onChange((isOn: boolean) => this.setWeekdaySelected(day, isOn))
+                  Text(WEEKDAY_LABELS[day])
+                    .fontSize(14)
+                }
+                .margin({ right: 16, bottom: 4 })
+              }, (day: number) => `${day}`)
+            }
+            .width('100%')
 
             Row() {
               Text('开始时间')
@@ -574,7 +594,7 @@ struct SecondClassRulePage {
                 .onClick(() => this.pickClock(true))
             }
             .width('100%')
-            .margin({ bottom: 5 })
+            .margin({ top: 5, bottom: 5 })
 
             Row() {
               Text('结束时间')
@@ -589,12 +609,34 @@ struct SecondClassRulePage {
                 .onClick(() => this.pickClock(false))
             }
             .width('100%')
-            .margin({ bottom: 8 })
+            .margin({ bottom: 5 })
+
+            Text('两项均可留空；同时填写时需同时满足。只填星期时段时不限活动远近。')
+              .fontSize(12)
+              .fontColor($r('app.color.transparent_text'))
+              .width('100%')
           }
+          .alignItems(HorizontalAlign.Start)
+          .width('100%')
+          .margin({ bottom: 8 })
 
           Column() {
-            Text('模块')
-              .margin({ bottom: 5 })
+            Row() {
+              Text('模块')
+                .layoutWeight(1)
+              if (this.modules.length > 0) {
+                Row() {
+                  CheckboxGroup({ group: MODULE_CHECKBOX_GROUP })
+                    .checkboxShape(CheckBoxShape.ROUNDED_SQUARE)
+                    .selectedColor(this.accentColor())
+                    .onChange((result: CheckboxGroupResult) => this.applyModuleGroup(result))
+                  Text('全选')
+                    .fontSize(14)
+                }
+              }
+            }
+            .width('100%')
+            .margin({ bottom: 5 })
             if (this.modules.length === 0) {
               Text('暂无可选模块，请先在设置页同步第二课堂快照')
                 .fontSize(12)
@@ -604,11 +646,11 @@ struct SecondClassRulePage {
               Flex({ wrap: FlexWrap.Wrap }) {
                 ForEach(this.modules, (module: SecondClassModule) => {
                   Row() {
-                    Checkbox({ name: `second_class_module_${module.key}` })
+                    Checkbox({ name: `second_class_module_${module.key}`, group: MODULE_CHECKBOX_GROUP })
                       .shape(CheckBoxShape.ROUNDED_SQUARE)
                       .select(this.containsKey(this.selectedModuleKeys, module.key))
                       .selectedColor(this.accentColor())
-                      .onChange((isOn: boolean) => this.toggleModule(module.key))
+                      .onChange((isOn: boolean) => this.setModuleSelected(module.key, isOn))
                     Text(module.name)
                       .fontSize(14)
                   }
@@ -664,7 +706,7 @@ struct SecondClassRulePage {
       this.noticeBody('1. 命中标题或地点中的任意一个关键词即可。\n2. 留空表示不限制。')
 
       this.noticeTitle('〓时间与模块〓')
-      this.noticeBody('1. 不选模块表示不限模块。\n2. 星期时段只在未来 14 天内匹配。\n3. 结束时间不晚于开始时间时，自动视为跨天。')
+      this.noticeBody('1. 不选模块表示不限模块。\n2. 天数与星期时段互相独立，留空表示不限制；同时填写时需同时满足。\n3. 只填星期时段时不限活动远近。\n4. 结束时间不晚于开始时间时，自动视为跨天。')
     }
     .padding({ left: 16, right: 16, bottom: 16 })
     .width('100%')

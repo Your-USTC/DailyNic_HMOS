@@ -36,7 +36,7 @@ struct SyncSettings {
   @State secondClassRemind: boolean = false;
   @State remindRuleLabel: string = '不筛选';
   @State allowFallback: boolean = true;
-  @State semesterLabel: string = '不指定';
+  @State semesterLabel: string = '未设置';
   @State academicIntervalLabel: string = '1 天';
   @State libraryIntervalLabel: string = '6 小时';
   @State running: boolean = false;
@@ -90,11 +90,11 @@ struct SyncSettings {
     const semesters = ScheduleManager.semesters;
     for (let i = 0; i < semesters.length; i++) {
       if (semesters[i].createTime === target) {
-        this.semesterLabel = `${semesters[i].name}（${this.formatDate(semesters[i].beginTime)} 开始）`;
+        this.semesterLabel = semesters[i].name;
         return;
       }
     }
-    this.semesterLabel = '不指定';
+    this.semesterLabel = '未设置';
   }
 
   private refreshIntervalLabels(): void {
@@ -117,9 +117,9 @@ struct SyncSettings {
 
   private pickSemester(): void {
     const semesters = ScheduleManager.semesters;
-    const range: string[] = ['不指定'];
+    const range: string[] = ['未设置'];
     for (let i = 0; i < semesters.length; i++) {
-      range.push(`${semesters[i].name}（${this.formatDate(semesters[i].beginTime)} 开始）`);
+      range.push(semesters[i].name);
     }
     const target: number = UnifiedPreferences.getNumberSync(AUTO_SYNC_SEMESTER_KEY, 0);
     let selected: number = 0;
