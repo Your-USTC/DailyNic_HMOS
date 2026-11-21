@@ -3,7 +3,8 @@ import { SecondClassActivity, SecondClassModule, SecondClassSnapshot } from '../
 import { SyncError, SyncErrorKind, responseText } from '../CasSession';
 import { SyncContext, SyncResult, SyncTask } from '../SyncTypes';
 import {
-  buildSecondClassSnapshot, parseModuleItems, parseParticipatePage, YoungModuleItem, YoungParticipateRecord
+  buildSecondClassSnapshot, parseEnrolmentPage, parseModuleItems, parseParticipatePage,
+  YoungActivityPage, YoungActivityRecord, YoungModuleItem
 } from '../parsers/SecondClassParser';
 
 const PAGE_SIZE = 100;
@@ -18,21 +19,22 @@ async function fetchModules(ctx: SyncContext): Promise<YoungModuleItem[]> {
   return parseModuleItems(responseText(response));
 }
 
-async function fetchParticipated(ctx: SyncContext): Promise<YoungParticipateRecord[]> {
-  const all: YoungParticipateRecord[] = [];
+async function fetchPaged(ctx: SyncContext, path: string,
+  parse: (text: string) => YoungActivityPage, label: string): Promise<YoungActivityRecord[]> {
+  const all: YoungActivityRecord[] = [];
   let declaredTotal = 0;
   for (let pageNo = 1; pageNo <= MAX_PAGES; pageNo++) {
     if (ctx.isCancelled()) {
       throw new SyncError(SyncErrorKind.Cancelled, '同步已取消');
     }
-    const response = await ctx.session.youngGet('item/scParticipateItem/list', {
+    const response = await ctx.session.youngGet(path, {
       'pageNo': String(pageNo),
       'pageSize': String(PAGE_SIZE)
     });
     if (response.statusCode !== 200) {
-      throw new SyncError(SyncErrorKind.Network, `第二课堂列表返回 ${response.statusCode}`);
+      throw new SyncError(SyncErrorKind.Network, `第二课堂${label}返回 ${response.statusCode}`);
     }
-    const page = parseParticipatePage(responseText(response));
+    const page = parse(responseText(response));
     if (pageNo === 1) {
       declaredTotal = page.total;
     }
@@ -48,9 +50,18 @@ async function fetchParticipated(ctx: SyncContext): Promise<YoungParticipateReco
     }
   }
   if (declaredTotal > 0 && all.length === 0) {
-    throw new SyncError(SyncErrorKind.Protocol, `第二课堂列表 total=${declaredTotal} 但未取到记录`);
+    throw new SyncError(SyncErrorKind.Protocol, `第二课堂${label} total=${declaredTotal} 但未取到记录`);
   }
   return all;
+}
+
+function fetchParticipated(ctx: SyncContext): Promise<YoungActivityRecord[]> {
+  return fetchPaged(ctx, 'item/scParticipateItem/list', parseParticipatePage, '参与列表');
+}
+
+/** 报名中目录：全校可报名项目，未报名项目进入筛选候选集 */
+function fetchEnrolments(ctx: SyncContext): Promise<YoungActivityRecord[]> {
+  return fetchPaged(ctx, 'item/scItem/enrolmentList', parseEnrolmentPage, '报名中目录');
 }
 
 function moduleChanges(current: SecondClassModule[], next: SecondClassModule[]): number {
@@ -104,9 +115,10 @@ class SecondClassSyncTask implements SyncTask<SecondClassSnapshot> {
       throw new SyncError(SyncErrorKind.NeedLogin, '未设置统一身份认证账号');
     }
     const modules = await fetchModules(ctx);
-    const records = await fetchParticipated(ctx);
+    const participated = await fetchParticipated(ctx);
+    const enrolments = await fetchEnrolments(ctx);
     const now = ctx.now > 0 ? ctx.now : Date.now();
-    return buildSecondClassSnapshot(modules, records, now);
+    return buildSecondClassSnapshot(modules, participated, enrolments, now);
   }
 
   apply(raw: SecondClassSnapshot): SyncResult {
@@ -117,9 +129,18 @@ class SecondClassSyncTask implements SyncTask<SecondClassSnapshot> {
       return { changed: 0, detail: '第二课堂快照无变化' };
     }
     SecondClassStorage.setSnapshot(raw);
+    let appliedCount = 0;
+    let openCount = 0;
+    for (let i = 0; i < raw.activities.length; i++) {
+      if (raw.activities[i].applied) {
+        appliedCount++;
+      } else {
+        openCount++;
+      }
+    }
     return {
       changed: changed > 0 ? changed : 1,
-      detail: `已获 ${raw.totalEarned} 学时，活动 ${raw.activities.length} 项`
+      detail: `已获 ${raw.totalEarned} 学时，已报名 ${appliedCount} 项，可报名 ${openCount} 项`
     };
   }
 }

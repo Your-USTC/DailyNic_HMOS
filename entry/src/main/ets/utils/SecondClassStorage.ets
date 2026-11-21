@@ -16,7 +16,7 @@ export interface SecondClassModule {
   earned: number;
 }
 
-export type SecondClassActivityStatus = 'registered' | 'finished' | 'other';
+export type SecondClassActivityStatus = 'open' | 'registered' | 'checked_in' | 'finished' | 'other';
 
 export interface SecondClassActivity {
   id: string;
@@ -28,7 +28,12 @@ export interface SecondClassActivity {
   credit: number;
   startTime: number;
   endTime: number;
+  /** 报名截止时间；来自报名中目录的 applyEt，参与列表无此字段 */
+  applyEndTime?: number;
   location: string;
+  /** 已报名为 true（参与列表），报名中未报名为 false（报名中目录）。旧快照缺失按 true 处理 */
+  applied: boolean;
+  /** open 仅表示报名中且本人未报名；其余沿用参与列表的状态口径 */
   status: SecondClassActivityStatus;
 }
 
@@ -37,7 +42,7 @@ export interface SecondClassSnapshot {
   totalRequired?: number;
   totalEarned: number;
   modules: SecondClassModule[];
-  /** 已报名/即将开始的活动，按 startTime 升序 */
+  /** 已报名活动 + 报名中未报名活动，按 startTime 升序；仅保留未结束活动 */
   activities: SecondClassActivity[];
 }
 
@@ -66,6 +71,12 @@ function parseSnapshot(text: string): SecondClassSnapshot | null {
     const parsed = JSON.parse(text) as SecondClassSnapshot;
     if (parsed !== null && typeof parsed === 'object' &&
       Array.isArray(parsed.modules) && Array.isArray(parsed.activities)) {
+      // 升级前的快照没有 applied 字段，历史参与记录一律按已报名处理
+      for (let i = 0; i < parsed.activities.length; i++) {
+        if (typeof parsed.activities[i].applied !== 'boolean') {
+          parsed.activities[i].applied = true;
+        }
+      }
       return parsed;
     }
   } catch (e) {
