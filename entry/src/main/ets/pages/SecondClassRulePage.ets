@@ -423,7 +423,7 @@ struct SecondClassRulePage {
   }
 
   private cardBackground(): ResourceColor {
-    return BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000';
+    return BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent;
   }
 
   @Builder
@@ -433,7 +433,7 @@ struct SecondClassRulePage {
         Column() {
           Text() {
             Span('规则\n')
-              .fontSize(13)
+              .fontSize(12)
               .fontColor($r('app.color.transparent_text'))
             Span((index + 1).toString())
               .fontSize(30)
@@ -743,34 +743,34 @@ struct SecondClassRulePage {
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
         } else {
-          List({ space: 10 }) {
+          List({ space: 12 }) {
             ForEach(this.rules, (rule: SecondClassRule, index: number) => {
               ListItem() {
                 this.ruleRow(rule, index)
               }
               .backgroundColor(this.cardBackground())
               .backgroundBlurStyle(BackgroundImage.blurLevel)
-              .borderRadius(16)
+              .borderRadius(20)
             }, (rule: SecondClassRule) => this.ruleKey(rule))
           }
           .width('100%')
           .layoutWeight(1)
           .scrollBar(BarState.Auto)
           .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
-          .contentStartOffset(4)
-          .contentEndOffset(16)
+          .padding({ left: 12, right: 12 })
+          .contentStartOffset(12)
+          .contentEndOffset(12)
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
         }
       }
       .width('100%')
       .height('100%')
-      .padding({ left: 12, right: 12 })
       .bindSheet($$this.showEditor, this.editorSheet(), {
         detents: [SheetSize.MEDIUM, SheetSize.LARGE],
         preferType: SheetType.CENTER,
         showClose: false,
         scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-        backgroundColor: '#0000',
+        backgroundColor: Color.Transparent,
         blurStyle: BlurStyle.Regular,
         onWillDismiss: (dismissAction: DismissSheetAction) => {
           this.requestCloseEditor(dismissAction);
@@ -790,10 +790,10 @@ struct SecondClassRulePage {
     })
     .title('提醒规则', {
       backgroundBlurStyle: BackgroundImage.blurLevel,
-      backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : '#0000')
+      backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : Color.Transparent)
     })
     .backButtonIcon($r('app.media.close'))
     .menus(this.menuItems)
-    .backgroundColor(BackgroundImage.showImage ? '#0000' : $r('app.color.normal_background'))
+    .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
   }
 }

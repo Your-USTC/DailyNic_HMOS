@@ -1200,7 +1200,7 @@ struct TodoPage {
         preferType: SheetType.CENTER,
         showClose: false,
         scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-        backgroundColor: '#0000',
+        backgroundColor: Color.Transparent,
         blurStyle: BlurStyle.Regular,
         onWillDismiss: (dismissAction: DismissSheetAction) => {
           this.requestCloseEditor(dismissAction);

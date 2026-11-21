@@ -7,24 +7,35 @@ import { hostContext } from '../constants/BasicConstants';
 import { pushNewUrl } from '../utils/PageRouter';
 import UnifiedPreferences, { SECOND_CLASS_REMIND_KEY } from '../utils/UnifyPreference';
 import { AUTO_SYNC_UPDATED_EVENT } from '../utils/sync/AutoSyncManager';
+import { LengthMetrics } from '@kit.ArkUI';
 
 const YOUNG_URL = 'https://young.ustc.edu.cn/login';
 
-/** 活动卡片数据源：配合 LazyForEach 按需创建卡片，避免一次建满上百个卡片而卡顿 */
+/** 可报名列表的一行：规则标题行或一条活动；「全部可报名」模式下只有活动行 */
+interface GroupRow {
+  key: string;
+  /** null 表示规则标题行 */
+  activity: SecondClassActivity | null;
+  ruleName: string;
+  /** 标题行统计的活动数 */
+  count: number;
+}
+
+/** 可报名列表数据源：配合 LazyForEach 按需创建行，避免一次建满上百个卡片而卡顿 */
 class ActivitySource implements IDataSource {
-  private list: SecondClassActivity[] = [];
+  private list: GroupRow[] = [];
   private listeners: DataChangeListener[] = [];
 
   totalCount(): number {
     return this.list.length;
   }
 
-  getData(index: number): SecondClassActivity {
+  getData(index: number): GroupRow {
     return this.list[index];
   }
 
-  /** 整表替换并通知重建；刷新与筛选切换时调用 */
-  refresh(list: SecondClassActivity[]): void {
+  /** 整表替换并通知重建；刷新与切换筛选时调用 */
+  refresh(list: GroupRow[]): void {
     this.list = list;
     for (let i = 0; i < this.listeners.length; i++) {
       this.listeners[i].onDataReloaded();
@@ -45,16 +56,6 @@ class ActivitySource implements IDataSource {
   }
 }
 
-/** 规则分组区的一行：规则标题行或该规则命中的一条活动 */
-interface GroupRow {
-  key: string;
-  /** null 表示规则标题行 */
-  activity: SecondClassActivity | null;
-  ruleName: string;
-  /** 标题行统计的活动数 */
-  count: number;
-}
-
 @Builder
 export function SecondClassBuilder(name: string, param?: Object) {
   SecondClassPage();
@@ -62,7 +63,7 @@ export function SecondClassBuilder(name: string, param?: Object) {
 
 /**
  * 第二课堂详情（设计 §7.4.3）：
- * 已报名活动默认全部展示且不参与筛选；未报名活动默认按规则筛选，可切换为查看全部可报名。
+ * 已报名活动默认全部展示且不参与筛选；未报名活动默认按规则筛选并分组展示，可切换为查看全部可报名。
  * 打开页面即视为已知晓命中项，首页提示条随之清除。
  */
 @Entry
@@ -73,8 +74,7 @@ struct SecondClassPage {
   @State applied: SecondClassActivity[] = [];
   @State openActivities: SecondClassActivity[] = [];
   @State filtered: SecondClassActivity[] = [];
-  @State groups: SecondClassRuleGroup[] = [];
-  @State groupRows: GroupRow[] = [];
+  private groups: SecondClassRuleGroup[] = [];
   @State showAllOpen: boolean = false;
   @State ruleCount: number = 0;
   private openSource: ActivitySource = new ActivitySource();
@@ -123,7 +123,6 @@ struct SecondClassPage {
     this.applied = applied;
     this.openActivities = open;
     this.refreshOpenSource();
-    this.refreshGroupRows();
     if (this.ruleCount > 0 && UnifiedPreferences.getBoolSync(SECOND_CLASS_REMIND_KEY, false) &&
       evaluation.hits.length > 0) {
       SecondClassReminder.acknowledge(evaluation.hits, this.now);
@@ -132,10 +131,21 @@ struct SecondClassPage {
   }
 
   private refreshOpenSource(): void {
-    this.openSource.refresh(this.showAllOpen ? this.openActivities : this.filtered);
+    this.openSource.refresh(this.showAllOpen ? this.allOpenRows() : this.groupedRows());
   }
 
-  private refreshGroupRows(): void {
+  /** 全部可报名：纯活动行，无规则标题 */
+  private allOpenRows(): GroupRow[] {
+    const rows: GroupRow[] = [];
+    for (let i = 0; i < this.openActivities.length; i++) {
+      const activity = this.openActivities[i];
+      rows.push({ key: activity.id, activity: activity, ruleName: '', count: 0 });
+    }
+    return rows;
+  }
+
+  /** 筛选视图：按规则分组，规则标题行后接命中活动 */
+  private groupedRows(): GroupRow[] {
     const rows: GroupRow[] = [];
     for (let i = 0; i < this.groups.length; i++) {
       const group = this.groups[i];
@@ -146,7 +156,7 @@ struct SecondClassPage {
         rows.push({ key: `${group.ruleId}-${activity.id}`, activity: activity, ruleName: group.ruleName, count: 0 });
       }
     }
-    this.groupRows = rows;
+    return rows;
   }
 
   private accentColor(): string {
@@ -202,24 +212,6 @@ struct SecondClassPage {
   }
 
   @Builder
-  sectionTitle(title: string, desc: string) {
-    Row() {
-      Text(title)
-        .fontSize(15)
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.normal_text'))
-        .layoutWeight(1)
-      if (desc !== '') {
-        Text(desc)
-          .fontSize(12)
-          .fontColor($r('app.color.transparent_text'))
-      }
-    }
-    .width('100%')
-    .padding({ left: 8, right: 8, top: 8, bottom: 2 })
-  }
-
-  @Builder
   activityCard(activity: SecondClassActivity) {
     Column({ space: 3 }) {
       Row({ space: 6 }) {
@@ -260,7 +252,7 @@ struct SecondClassPage {
     .width('100%')
     .padding(12)
     .alignItems(HorizontalAlign.Start)
-    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
+    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
     .borderRadius(16)
   }
@@ -272,7 +264,7 @@ struct SecondClassPage {
         Text('已获学时')
           .fontSize(15)
           .fontColor($r('app.color.normal_text'))
-        Blank()
+          .layoutWeight(1)
         Text(this.snapshot.totalEarned.toString())
           .fontSize(28)
           .fontWeight(FontWeight.Bold)
@@ -281,16 +273,21 @@ struct SecondClassPage {
       .width('100%')
 
       if (this.snapshot.modules.length > 0) {
-        Flex({ wrap: FlexWrap.Wrap }) {
+        Flex({ wrap: FlexWrap.Wrap, space: {main: LengthMetrics.vp(6), cross: LengthMetrics.vp(6)}, alignItems: ItemAlign.Center }) {
           ForEach(this.snapshot.modules, (module: SecondClassModule) => {
             Text(this.moduleSummary(module))
               .fontSize(12)
               .fontColor($r('app.color.normal_text'))
               .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-              .margin({ right: 6, top: 4 })
               .borderRadius(12)
               .backgroundColor($r('app.color.list_item_count_background'))
           })
+
+          if (this.snapshot.fetchedAt > 0) {
+            Text(`数据更新于 ${this.formatDay(this.snapshot.fetchedAt)} ${this.pad(new Date(this.snapshot.fetchedAt).getHours())}:${this.pad(new Date(this.snapshot.fetchedAt).getMinutes())}`)
+              .fontSize(12)
+              .fontColor($r('app.color.transparent_text'))
+          }
         }
         .width('100%')
       }
@@ -298,7 +295,7 @@ struct SecondClassPage {
     .width('100%')
     .padding(16)
     .alignItems(HorizontalAlign.Start)
-    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
+    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
     .borderRadius(20)
   }
@@ -328,24 +325,24 @@ struct SecondClassPage {
 
   build() {
     NavDestination() {
-      List({ space: 10 }) {
+      List({ space: 12 }) {
         ListItem() {
           this.summaryCard()
         }
 
-        if (this.groups.length > 0) {
-          ListItem() {
-            this.sectionTitle('符合筛选条件', `共 ${this.filtered.length} 个未报名项目`)
-          }
-          ForEach(this.groupRows, (row: GroupRow) => {
-            ListItem() {
-              this.groupRow(row)
-            }
-          }, (row: GroupRow) => row.key)
-        }
-
         ListItem() {
-          this.sectionTitle('已报名活动', this.applied.length > 0 ? `共 ${this.applied.length} 项` : '暂无未结束的已报名活动')
+          Row() {
+            Text('已报名活动')
+              .fontSize(15)
+              .fontWeight(FontWeight.Bold)
+              .fontColor($r('app.color.normal_text'))
+              .layoutWeight(1)
+            Text(this.applied.length > 0 ? `共 ${this.applied.length} 项` : '暂无未结束的已报名活动')
+              .fontSize(12)
+              .fontColor($r('app.color.transparent_text'))
+          }
+          .width('100%')
+          .padding({ left: 8, right: 8, top: 8, bottom: 2 })
         }
         ForEach(this.applied, (activity: SecondClassActivity) => {
           ListItem() {
@@ -376,12 +373,12 @@ struct SecondClassPage {
           .width('100%')
           .padding({ left: 8, right: 8, top: 8, bottom: 2 })
         }
-        // 一个 List 只对第一个 LazyForEach 生效，故仅「可报名项目」用懒加载，其余用 ForEach
-        LazyForEach(this.openSource, (activity: SecondClassActivity) => {
+        // 两种视图共用同一数据源：筛选为规则分组行，全部为纯活动行
+        LazyForEach(this.openSource, (row: GroupRow) => {
           ListItem() {
-            this.activityCard(activity)
+            this.groupRow(row)
           }
-        }, (activity: SecondClassActivity) => activity.id)
+        }, (row: GroupRow) => row.key)
         if (this.visibleOpen().length === 0) {
           ListItem() {
             Text(this.ruleCount === 0 ? '暂无可报名项目，可在设置页配置筛选规则' : '当前规则没有命中可报名项目')
@@ -405,32 +402,22 @@ struct SecondClassPage {
             })
         }
         .margin({ top: 8 })
-
-        if (this.snapshot.fetchedAt > 0) {
-          ListItem() {
-            Text(`数据更新于 ${this.formatDay(this.snapshot.fetchedAt)} ${this.pad(new Date(this.snapshot.fetchedAt).getHours())}:${this.pad(new Date(this.snapshot.fetchedAt).getMinutes())}`)
-              .fontSize(12)
-              .fontColor($r('app.color.transparent_text'))
-              .width('100%')
-              .textAlign(TextAlign.Center)
-          }
-        }
       }
       .width('100%')
       .height('100%')
       .scrollBar(BarState.Auto)
       .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
       .padding({ left: 12, right: 12 })
-      .contentStartOffset(4)
-      .contentEndOffset(16)
+      .contentStartOffset(12)
+      .contentEndOffset(12)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
     }
     .title('第二课堂', {
       backgroundBlurStyle: BackgroundImage.blurLevel,
-      backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : '#0000')
+      backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : Color.Transparent)
     })
     .backButtonIcon($r('app.media.close'))
-    .backgroundColor(BackgroundImage.showImage ? '#0000' : $r('app.color.normal_background'))
+    .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
     })

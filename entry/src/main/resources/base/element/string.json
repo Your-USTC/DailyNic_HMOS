@@ -25,6 +25,22 @@
       "value": "设置"
     },
     {
+      "name": "set_nickname",
+      "value": "昵称"
+    },
+    {
+      "name": "set_nickname_title",
+      "value": "设置昵称"
+    },
+    {
+      "name": "nickname_input_hint",
+      "value": "输入昵称，留空则首页显示默认标题"
+    },
+    {
+      "name": "not_set",
+      "value": "未设置"
+    },
+    {
       "name": "daily_checkin",
       "value": "每日签到"
     },

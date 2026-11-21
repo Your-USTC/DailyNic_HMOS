@@ -13,6 +13,8 @@ export const millisecondsPerWeek = 604800000;
 export const UID_KEY = 'studentUID';
 export const PASSWORD_KEY = 'password';
 export const REMIND_KEY = 'remindSetUID';
+/** 用户昵称，仅用于首页标题栏问候语展示；未设置时为空 */
+export const NICKNAME_KEY = 'nickname';
 /** TGC 最近一次保存时间，仅用于设置页展示；TGC 本体在 ASSET 中 */
 export const CAS_TGC_SAVED_AT_KEY = 'casTgcSavedAt';
 

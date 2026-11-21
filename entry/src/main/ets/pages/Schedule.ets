@@ -1228,11 +1228,11 @@ struct Schedule {
         .onActionEnd(() => UnifiedPreferences.putSync('GridHeight', this.gridHeight))
       )
     }
-    .backgroundColor(BackgroundImage.showImage ? '#0000' : $r('app.color.normal_background'))
+    .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
     .hideBackButton(true)
     .title({ builder: this.customTitle(), height: 98 }, {
       backgroundBlurStyle: BackgroundImage.blurLevel,
-      backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : '#0000')
+      backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : Color.Transparent)
     })
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
@@ -1272,7 +1272,7 @@ struct Schedule {
               preferType: SheetType.CENTER,
               showClose: false,
               scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-              backgroundColor: '#0000',
+              backgroundColor: Color.Transparent,
               blurStyle: BlurStyle.Regular,
               onAppear: () => {
                 this.showColorHint = UnifiedPreferences.getBoolSync('ShowColorHint', true);
@@ -1315,7 +1315,7 @@ struct Schedule {
           preferType: SheetType.CENTER,
           showClose: false,
           scrollSizeMode: ScrollSizeMode.FOLLOW_DETENT,
-          backgroundColor: '#0000',
+          backgroundColor: Color.Transparent,
           blurStyle: BlurStyle.Regular
         })
 
@@ -1334,7 +1334,7 @@ struct Schedule {
           .bindSheet($$this.showConflictClass, this.ConflictClass(), {
             detents: [SheetSize.LARGE, SheetSize.MEDIUM],
             preferType: SheetType.POPUP,
-            backgroundColor: '#0000',
+            backgroundColor: Color.Transparent,
             blurStyle: BlurStyle.Regular,
             showClose: false,
             enableOutsideInteractive: false,
@@ -1764,7 +1764,7 @@ struct Schedule {
                 .width('100%')
                 .selectAll(true);
               Circle()
-                .fill(this.isColorLegal ? this.classColor : '#0000')
+                .fill(this.isColorLegal ? this.classColor : Color.Transparent)
                 .width(32)
                 .height(32)
                 .offset({ x: -4 })
