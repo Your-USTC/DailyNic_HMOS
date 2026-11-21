@@ -1,5 +1,5 @@
 
-import UnifiedPreferences, { UID_KEY, PASSWORD_KEY, REMIND_KEY } from '../utils/UnifyPreference';
+import UnifiedPreferences, { UID_KEY, PASSWORD_KEY, REMIND_KEY, NICKNAME_KEY } from '../utils/UnifyPreference';
 import accountInfoProvider from '../utils/Encryption';
 import { userAuth } from '@kit.UserAuthenticationKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
@@ -19,10 +19,12 @@ export default struct PasswordDialog {
   controller: CustomDialogController;
   private inputUID: string = accountInfoProvider.getUID();
   private inputPassword: string = accountInfoProvider.getPassword();
+  private inputNickname: string = '';
   private showDelButton: boolean = false;
   isFromSetting: boolean= true;
 
-  @Consume displayUsername: string;
+  @Consume stuID: string;
+  @Consume nickname: string;
   onConfirm: () => void = () => {};
 
   @State passwordState: boolean = false;
@@ -32,6 +34,7 @@ export default struct PasswordDialog {
       this.inputUID = '';
     if (this.inputPassword === null)
       this.inputPassword = '';
+    this.inputNickname = this.nickname ?? '';
     this.showDelButton = (this.inputUID + this.inputPassword === '') ? false : true;
     authResult = 0;
   }
@@ -78,10 +81,24 @@ export default struct PasswordDialog {
       }
 
       Text($r('app.string.input_account_info'))
+        .fontSize(12)
         .margin({ bottom: 10 })
         .width('90%')
 
       Column() {
+        if (this.isFromSetting) {
+          Row() {
+            Text($r('app.string.set_nickname'))
+            TextInput({ text: this.inputNickname, placeholder: $r('app.string.nickname_input_hint') })
+              .maxLength(12)
+              .layoutWeight(1)
+              .margin({ bottom: 5 })
+              .onChange((value: string) => {
+                this.inputNickname = value;
+              })
+          }
+        }
+
         Row() {
           Text($r('app.string.student_id'))
           TextInput({ text: this.inputUID })
@@ -203,6 +220,14 @@ export default struct PasswordDialog {
         Button($r('app.string.ok'))
           .backgroundColor(presetColor[BackgroundImage.themeColor].accentColor)
           .onClick(() => {
+            if (this.isFromSetting) {
+              const value = this.inputNickname.trim();
+              if (value === '')
+                UnifiedPreferences.deleteSync(NICKNAME_KEY);
+              else
+                UnifiedPreferences.putSync(NICKNAME_KEY, value);
+              this.nickname = value;
+            }
             if (this.inputUID === '')
               UnifiedPreferences.deleteSync(UID_KEY);
             else
@@ -211,7 +236,7 @@ export default struct PasswordDialog {
               UnifiedPreferences.deleteSync(PASSWORD_KEY);
             else
               UnifiedPreferences.putSync(PASSWORD_KEY, accountInfoProvider.encryptPassword(this.inputPassword));
-            this.displayUsername = this.inputUID;
+            this.stuID = this.inputUID;
 
             if (this.inputUID === '' || this.inputPassword === '') {
               this.getUIContext().getPromptAction().showToast({ message: $r('app.string.cannot_fill') });

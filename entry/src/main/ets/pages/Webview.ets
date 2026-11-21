@@ -16,6 +16,7 @@ import { openPermissionSetting, regainPermission, PermissionRequestState } from 
 import { SimpleLink } from '../constants/Links';
 import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor } from '@kit.ArkData';
+import { HdsSnackBar, SnackBarOperationType } from '@kit.UIDesignKit';
 
 const desktopUrl: string[] = ['https://young.ustc.edu.cn/login'] // 需要默认访问桌面版站点时使用
 const autoJumpUrl: string[] = ['https://jw.ustc.edu.cn/for-std/course-table', 'https://jw.ustc.edu.cn/for-std/exam-arrange', 'https://jw.ustc.edu.cn/for-std/grade/sheet'];
@@ -337,47 +338,22 @@ struct Webview {
               this.downloadDelegate.onDownloadFinish((webDownloadItem: webview.WebDownloadItem) => {
                 this.downloadItemNum--;
                 if (this.downloadItemNum === 0) {
-                  this.getUIContext().showAlertDialog(
+                  eachDownloadPercent.clear();
+                  this.downloadItemTotal = 0;
+                  new HdsSnackBar(this.getUIContext()).show(
+                    { icon: $r('sys.symbol.checkmark_circle') },
                     {
                       title: $r('app.string.download_finish'),
-                      message: $r('app.string.whether_open_file_manager'),
-                      autoCancel: true,
-                      alignment: DialogAlignment.Center,
-                      gridCount: 4,
-                      primaryButton: {
-                        value: $r('app.string.cancel'),
-                        action: () => {
-                          eachDownloadPercent.clear();
-                          this.downloadItemTotal = 0;
-                        }
-                      },
-                      secondaryButton: {
-                        enabled: true,
-                        defaultFocus: true,
-                        style: DialogButtonStyle.HIGHLIGHT,
-                        value: $r('app.string.ok'),
-                        action: () => {
-                          eachDownloadPercent.clear();
-                          this.downloadItemTotal = 0;
-                          try {
-                            hostContext().openLink('filemanager://openDirectory', { parameters: { 'fileUri': 'file://docs' + webDownloadItem.getFullPath() } });
-                          } catch (paramError) {
-                            console.error(`Failed to start link. Code is ${paramError.code}, message is ${paramError.message}`);
-                          }
-                        }
-                      },
-                      cancel: () => {
-                        eachDownloadPercent.clear();
-                        this.downloadItemTotal = 0;
-                      },
-                      onWillDismiss: (dismissDialogAction: DismissDialogAction) => {
-                        eachDownloadPercent.clear();
-                        this.downloadItemTotal = 0;
-                        if (dismissDialogAction.reason === DismissReason.PRESS_BACK) {
-                          dismissDialogAction.dismiss();
-                        }
-                        if (dismissDialogAction.reason === DismissReason.TOUCH_OUTSIDE) {
-                          dismissDialogAction.dismiss();
+                      content: $r('app.string.whether_open_file_manager')
+                    },
+                    {
+                      operationType: SnackBarOperationType.TEXT_WITH_CLOSE,
+                      content: $r('app.string.yes'),
+                      onContentClick: () => {
+                        try {
+                          hostContext().openLink('filemanager://openDirectory', { parameters: { 'fileUri': 'file://docs' + webDownloadItem.getFullPath() } });
+                        } catch (paramError) {
+                          console.error(`Failed to start link. Code is ${paramError.code}, message is ${paramError.message}`);
                         }
                       }
                     }

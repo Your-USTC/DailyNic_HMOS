@@ -28,16 +28,24 @@ export default struct CustomClick {
           .layoutWeight(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis });
 
-        CounterComponent({
-          options: {
-            type: CounterType.INLINE,
-            inlineOptions: {
-              value: getClickCount(this.gridIndex, this.index),
-              min: 0, step: 1, max: 2147483647,
-              onChange: (value: number) => { this.clickTimes = value; }
-            }
-          }
-        })
+        TextInput({ placeholder: this.clickTimes.toString() })
+          .layoutWeight(1)
+          .textAlign(TextAlign.End)
+          .backgroundColor(Color.Transparent)
+          .type(InputType.Number)
+          .selectAll(true)
+          .padding({ left: 0, right: 4, top: 0, bottom: 0 })
+          .borderRadius(0)
+          .selectionMenuHidden(true)
+          .onChange((value: string) => {
+            const v = Number(value);
+            if (v < 0)
+              this.clickTimes = 0;
+            else if (v > 2147483647)
+              this.clickTimes = 2147483647;
+            else this.clickTimes = v;
+          })
+        Text('次')
       }
       .width('97%')
       .margin({ bottom: 5 })
