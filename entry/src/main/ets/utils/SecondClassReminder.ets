@@ -18,7 +18,7 @@ export interface SecondClassWeekWindow {
 export interface SecondClassClause {
   /** 与：为空表示不限模块；匹配 SecondClassActivity.moduleKey */
   moduleKeys?: string[];
-  /** 与：提醒地平线（天）；省略时，仅当配置了 weekWindows 才按默认 14 天 */
+  /** 与：提醒地平线（天），限制活动开始时间；省略表示不按开始时间设限 */
   withinDays?: number;
   /** 与：单个原子，内部语义为「命中任一窗口」 */
   weekWindows?: SecondClassWeekWindow[];
@@ -56,16 +56,8 @@ export interface SecondClassEvaluation {
   unacknowledged: number;
 }
 
-export interface SecondClassTimeOption {
-  id: string;
-  label: string;
-}
-
 /** 提醒开关或规则变化后，首页与卡片需要重算命中集 */
 export const SECOND_CLASS_REMIND_UPDATED_EVENT = 'secondClassRemindUpdated';
-
-/** 配置了星期窗口但未指定地平线时的默认值 */
-export const DEFAULT_WITHIN_DAYS = 14;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** 已提醒记录保留时长；活动结束或规则变化后不会无限增长 */
@@ -216,17 +208,21 @@ function moduleKeyOf(activity: SecondClassActivity): string {
   return key !== undefined && key !== '' ? key : activity.category;
 }
 
-/** 活动区间与某个星期时段重叠；跨度超过 24 小时的长周期活动不参与窗口匹配 */
-function matchesWeekWindows(activity: SecondClassActivity, windows: SecondClassWeekWindow[],
-  now: number, horizonDays: number): boolean {
+/**
+ * 活动区间与某个星期时段重叠；按活动自身时间反查其所在星期，
+ * 不做「从今天起向后逐日扫描」的地平线限制。跨度超过 24 小时的长周期活动不参与窗口匹配。
+ */
+function matchesWeekWindows(activity: SecondClassActivity, windows: SecondClassWeekWindow[]): boolean {
   if (activity.endTime - activity.startTime > DAY_MS) {
     return false;
   }
-  const horizonEnd = now + horizonDays * DAY_MS;
-  const dayStart = new Date(now);
-  dayStart.setHours(0, 0, 0, 0);
-  for (let day = dayStart.getTime(); day <= horizonEnd; day += DAY_MS) {
-    const weekday = new Date(day).getDay();
+  const activityDay = new Date(activity.startTime);
+  activityDay.setHours(0, 0, 0, 0);
+  const activityDayStart = activityDay.getTime();
+  // 最长 24 小时的活动最多涉及相邻三天（含跨零点窗口落在前一天的情形）
+  for (let offset = -1; offset <= 1; offset++) {
+    const dayStart = activityDayStart + offset * DAY_MS;
+    const weekday = new Date(dayStart).getDay();
     for (let i = 0; i < windows.length; i++) {
       const window = windows[i];
       if (window.weekday !== weekday) {
@@ -237,14 +233,11 @@ function matchesWeekWindows(activity: SecondClassActivity, windows: SecondClassW
       if (startMinute < 0 || endMinute < 0) {
         continue;
       }
-      const windowStart = day + startMinute * 60000;
-      let windowEnd = day + endMinute * 60000;
+      const windowStart = dayStart + startMinute * 60000;
+      let windowEnd = dayStart + endMinute * 60000;
       if (windowEnd <= windowStart) {
         // 跨零点窗口：结束时间顺延到次日
         windowEnd += DAY_MS;
-      }
-      if (windowEnd <= now || windowStart > horizonEnd) {
-        continue;
       }
       if (activity.startTime < windowEnd && activity.endTime > windowStart) {
         return true;
@@ -299,10 +292,8 @@ function clauseMatches(clause: SecondClassClause, activity: SecondClassActivity,
     }
   }
   const windows = clause.weekWindows;
-  if (windows !== undefined && windows.length > 0) {
-    const horizon = clause.withinDays !== undefined && clause.withinDays > 0 ?
-      clause.withinDays : DEFAULT_WITHIN_DAYS;
-    return matchesWeekWindows(activity, windows, now, horizon);
+  if (windows !== undefined && windows.length > 0 && !matchesWeekWindows(activity, windows)) {
+    return false;
   }
   if (clause.withinDays !== undefined && clause.withinDays > 0) {
     // 候选集已保证未结束，这里只要求活动在提醒地平线内开始
@@ -434,11 +425,6 @@ export function acknowledge(hits: SecondClassHit[], now: number): void {
   flushState();
 }
 
-export const TIME_OPTION_ANY = 'any';
-export const TIME_OPTION_WEEKDAY_EVENING = 'weekday-evening';
-export const TIME_OPTION_WEEKEND_DAY = 'weekend-day';
-export const TIME_OPTION_CUSTOM = 'custom';
-
 const WEEKDAY_LABELS: string[] = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
 let ruleSeq: number = 0;
@@ -467,116 +453,14 @@ export function createRule(name: string, clause: SecondClassClause): SecondClass
   return { id: `rule-${Date.now().toString(36)}-${ruleSeq}`, name: name, enabled: true, clauses: [clause] };
 }
 
-export function weekdayEveningWindows(): SecondClassWeekWindow[] {
-  const windows: SecondClassWeekWindow[] = [];
-  for (let weekday = 1; weekday <= 5; weekday++) {
-    windows.push({ weekday: weekday, start: '18:00', end: '22:00' });
-  }
-  return windows;
-}
-
-export function weekendDayWindows(): SecondClassWeekWindow[] {
-  return [
-    { weekday: 6, start: '08:00', end: '18:00' },
-    { weekday: 0, start: '08:00', end: '18:00' }
-  ];
-}
-
-export function timeOptions(): SecondClassTimeOption[] {
-  return [
-    { id: TIME_OPTION_ANY, label: '不限时间' },
-    { id: 'within-3', label: '3 天内开始' },
-    { id: 'within-7', label: '7 天内开始' },
-    { id: 'within-14', label: '14 天内开始' },
-    { id: 'within-30', label: '30 天内开始' },
-    { id: TIME_OPTION_WEEKDAY_EVENING, label: '工作日晚上 18:00–22:00' },
-    { id: TIME_OPTION_WEEKEND_DAY, label: '周末白天 08:00–18:00' },
-    { id: TIME_OPTION_CUSTOM, label: '自定义星期时段' }
-  ];
-}
-
-export function withinDaysOfOption(optionId: string): number {
-  const match = /^within-(\d+)$/.exec(optionId);
-  if (match === null) {
-    return 0;
-  }
-  const days = Number(match[1]);
-  return days > 0 ? days : 0;
-}
-
-export function timeOptionLabel(optionId: string): string {
-  const options = timeOptions();
-  for (let i = 0; i < options.length; i++) {
-    if (options[i].id === optionId) {
-      return options[i].label;
-    }
-  }
-  const days = withinDaysOfOption(optionId);
-  return days > 0 ? `${days} 天内开始` : '不限时间';
-}
-
-export function windowsOfOption(optionId: string): SecondClassWeekWindow[] {
-  if (optionId === TIME_OPTION_WEEKDAY_EVENING) {
-    return weekdayEveningWindows();
-  }
-  if (optionId === TIME_OPTION_WEEKEND_DAY) {
-    return weekendDayWindows();
-  }
-  return [];
-}
-
-function sameWindows(left: SecondClassWeekWindow[], right: SecondClassWeekWindow[]): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-  for (let i = 0; i < left.length; i++) {
-    let found = false;
-    for (let j = 0; j < right.length; j++) {
-      if (left[i].weekday === right[j].weekday && left[i].start === right[j].start &&
-        left[i].end === right[j].end) {
-        found = true;
-        break;
-      }
-    }
-    if (!found) {
-      return false;
-    }
-  }
-  return true;
-}
-
-export function timeOptionOfClause(clause: SecondClassClause): string {
-  const windows = clause.weekWindows;
-  if (windows !== undefined && windows.length > 0) {
-    if (sameWindows(windows, weekdayEveningWindows())) {
-      return TIME_OPTION_WEEKDAY_EVENING;
-    }
-    if (sameWindows(windows, weekendDayWindows())) {
-      return TIME_OPTION_WEEKEND_DAY;
-    }
-    return TIME_OPTION_CUSTOM;
-  }
-  const days = clause.withinDays;
-  if (days !== undefined && days > 0) {
-    return `within-${days}`;
-  }
-  return TIME_OPTION_ANY;
-}
-
 interface WindowGroup {
   start: string;
   end: string;
   weekdays: number[];
 }
 
-/** 星期窗口的可读描述；命中内置预设时用简称 */
+/** 星期窗口的可读描述：按相同的起止时刻归组 */
 export function describeWeekWindows(windows: SecondClassWeekWindow[]): string {
-  if (sameWindows(windows, weekdayEveningWindows())) {
-    return '工作日晚上';
-  }
-  if (sameWindows(windows, weekendDayWindows())) {
-    return '周末白天';
-  }
   const groups: WindowGroup[] = [];
   for (let i = 0; i < windows.length; i++) {
     const window = windows[i];

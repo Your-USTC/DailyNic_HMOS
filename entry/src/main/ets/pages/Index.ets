@@ -140,7 +140,6 @@ struct Index {
   @State showSecondClass: boolean = UnifiedPreferences.getBoolSync(SHOW_SECOND_CLASS_KEY, false);
   @State secondClassRemindEnabled: boolean = UnifiedPreferences.getBoolSync(SECOND_CLASS_REMIND_KEY, false);
   @State secondClassHitCount: number = 0;
-  @State secondClassEarned: number = 0;
   @State secondClassNextTitle: string = '';
   @State secondClassNextStart: number = 0;
   @State secondClassNextLocation: string = '';
@@ -218,7 +217,6 @@ struct Index {
     this.secondClassRemindEnabled = UnifiedPreferences.getBoolSync(SECOND_CLASS_REMIND_KEY, false);
     const snapshot = SecondClassStorage.getSnapshot();
     const now = Date.now();
-    this.secondClassEarned = snapshot.totalEarned;
     this.secondClassFetchedAt = snapshot.fetchedAt;
     let next: SecondClassActivity | null = null;
     for (let i = 0; i < snapshot.activities.length; i++) {
@@ -1046,18 +1044,6 @@ struct Index {
               Divider();
 
               Column({ space: 6 }) {
-                Row() {
-                  Text('已获学时')
-                    .fontSize(14)
-                    .fontColor($r('app.color.transparent_text'))
-                  Blank()
-                  Text(`${this.secondClassEarned} 学时`)
-                    .fontSize(18)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
-                }
-                .width('100%')
-
                 Text(this.secondClassNextTitle)
                   .fontSize(15)
                   .fontWeight(FontWeight.Bold)
