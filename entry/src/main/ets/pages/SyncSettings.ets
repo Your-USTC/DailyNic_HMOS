@@ -111,10 +111,6 @@ struct SyncSettings {
     hostContext().eventHub.emit(SECOND_CLASS_REMIND_UPDATED_EVENT);
   }
 
-  private openRemindRules(): void {
-    this.pathStack.pushPath({ name: 'SecondClassRulePage' });
-  }
-
   private pickSemester(): void {
     const semesters = ScheduleManager.semesters;
     const range: string[] = ['未设置'];
@@ -486,18 +482,7 @@ struct SyncSettings {
               title: '提醒规则',
               value: this.remindRuleLabel,
               desc: '按「时间 + 模块 + 关键词」自由组合，可添加多条；不筛选时只在详情页查看全部可报名项目',
-              onTap: () => this.openRemindRules()
-            })
-            Divider()
-              .strokeWidth('0.6vp')
-              .color($r('sys.color.comp_divider'))
-              .margin({ left: 16, right: 16 })
-
-            SyncSelectRow({
-              title: '查看第二课堂',
-              value: '',
-              desc: '已获学时、已报名活动与可报名项目',
-              onTap: () => this.pathStack.pushPath({ name: 'SecondClassPage' })
+              onTap: () => this.pathStack.pushPath({ name: 'SecondClassRulePage' })
             })
           }
           .width('100%')
@@ -508,7 +493,7 @@ struct SyncSettings {
           // 登录兜底
           Column() {
             SyncToggleRow({
-              title: '验证码时打开页面完成登录',
+              title: '需要验证码时弹出页面手动登录',
               desc: '仅在登录触发验证码或页面结构未确认时打开一次可见页面',
               isOn: this.allowFallback,
               accentColor: this.accentColor(),
