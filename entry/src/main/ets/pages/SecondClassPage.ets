@@ -4,12 +4,12 @@ import * as SecondClassReminder from '../utils/SecondClassReminder';
 import { SecondClassRuleGroup, SECOND_CLASS_REMIND_UPDATED_EVENT } from '../utils/SecondClassReminder';
 import BackgroundImage, { presetColor } from '../utils/BgImageManager';
 import { hostContext } from '../constants/BasicConstants';
-import { pushNewUrl } from '../utils/PageRouter';
 import UnifiedPreferences, { SECOND_CLASS_REMIND_KEY } from '../utils/UnifyPreference';
 import { AUTO_SYNC_UPDATED_EVENT } from '../utils/sync/AutoSyncManager';
 import { LengthMetrics } from '@kit.ArkUI';
+import { SimpleLink } from '../constants/Links';
 
-const YOUNG_URL = 'https://young.ustc.edu.cn/login';
+const YOUNG_URL = 'https://id.ustc.edu.cn/cas/login?service=https:%2F%2Fyoung.ustc.edu.cn%2Flogin%2Fustc-h5-product%2Fpages%2Flogtransit%2Flogtransit';
 
 /** 可报名列表的一行：规则标题行或一条活动；「全部可报名」模式下只有活动行 */
 interface GroupRow {
@@ -254,7 +254,7 @@ struct SecondClassPage {
     .alignItems(HorizontalAlign.Start)
     .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
-    .borderRadius(16)
+    .borderRadius(20)
   }
 
   @Builder
@@ -319,97 +319,103 @@ struct SecondClassPage {
     }
   }
 
+  /** 分组吸顶标题：需要自带底色/磨砂，否则吸顶时下方滚动内容会从文字间透出 */
+  @Builder
+  sectionHeader(title: string, countText: string, toggle: boolean) {
+    Row() {
+      Text(title)
+        .fontSize(15)
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.normal_text'))
+        .layoutWeight(1)
+      Text(countText)
+        .fontSize(12)
+        .fontColor($r('app.color.transparent_text'))
+      if (toggle) {
+        Text(this.showAllOpen ? '只看筛选' : '查看全部')
+          .fontSize(13)
+          .fontColor(this.accentColor())
+          .margin({ left: 10 })
+          .onClick(() => {
+            this.showAllOpen = !this.showAllOpen;
+            this.refreshOpenSource();
+          })
+      }
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+    .margin({ bottom: 12 })
+    .borderRadius(20)
+    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+    .backgroundBlurStyle(BackgroundImage.blurLevel)
+  }
+
   private visibleOpen(): SecondClassActivity[] {
     return this.showAllOpen ? this.openActivities : this.filtered;
   }
 
+  menuItems: Array<NavigationMenuItem> = [
+    {
+      value: '打开青春科大',
+      icon: $r('app.media.route_plan'),
+      action: () => this.pathStack.pushPath({ name: "Webview", param: { title: '青春科大', url: YOUNG_URL } as SimpleLink })
+    }
+  ]
+
   build() {
     NavDestination() {
-      List({ space: 12 }) {
-        ListItem() {
-          this.summaryCard()
-        }
-
-        ListItem() {
-          Row() {
-            Text('已报名活动')
-              .fontSize(15)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.normal_text'))
-              .layoutWeight(1)
-            Text(this.applied.length > 0 ? `共 ${this.applied.length} 项` : '暂无未结束的已报名活动')
-              .fontSize(12)
-              .fontColor($r('app.color.transparent_text'))
+      Column({ space: 12 }) {
+        this.summaryCard()
+        List({ space: 12 }) {
+          ListItemGroup({
+            header: this.sectionHeader('已报名活动',
+              this.applied.length > 0 ? `共 ${this.applied.length} 项` : '暂无未结束的已报名活动', false),
+            space: 12
+          }) {
+            ForEach(this.applied, (activity: SecondClassActivity) => {
+              ListItem() {
+                this.activityCard(activity)
+              }
+            }, (activity: SecondClassActivity) => activity.id)
           }
-          .width('100%')
-          .padding({ left: 8, right: 8, top: 8, bottom: 2 })
-        }
-        ForEach(this.applied, (activity: SecondClassActivity) => {
-          ListItem() {
-            this.activityCard(activity)
-          }
-        }, (activity: SecondClassActivity) => activity.id)
 
-        ListItem() {
-          Row() {
-            Text(this.showAllOpen ? '全部可报名项目' : '符合筛选的未报名项目')
-              .fontSize(15)
-              .fontWeight(FontWeight.Bold)
-              .layoutWeight(1)
-            Text(`共 ${this.visibleOpen().length} 项`)
-              .fontSize(12)
-              .fontColor($r('app.color.transparent_text'))
-            if (this.ruleCount > 0) {
-              Text(this.showAllOpen ? '只看筛选' : '查看全部')
+          // 两种视图共用同一数据源：筛选为规则分组行，全部为纯活动行
+          ListItemGroup({
+            header: this.sectionHeader(this.showAllOpen ? '全部可报名项目' : '符合筛选的未报名项目',
+              `共 ${this.visibleOpen().length} 项`, this.ruleCount > 0),
+            space: 12
+          }) {
+            LazyForEach(this.openSource, (row: GroupRow) => {
+              ListItem() {
+                this.groupRow(row)
+              }
+            }, (row: GroupRow) => row.key)
+          }
+
+          if (this.visibleOpen().length === 0) {
+            ListItem() {
+              Text(this.ruleCount === 0 ? '暂无可报名项目，可在设置页配置筛选规则' : '当前规则没有命中可报名项目')
                 .fontSize(13)
-                .fontColor(this.accentColor())
-                .margin({ left: 10 })
-                .onClick(() => {
-                  this.showAllOpen = !this.showAllOpen;
-                  this.refreshOpenSource();
-                })
+                .fontColor($r('app.color.transparent_text'))
+                .width('100%')
+                .textAlign(TextAlign.Center)
+                .padding(16)
             }
           }
-          .width('100%')
-          .padding({ left: 8, right: 8, top: 8, bottom: 2 })
         }
-        // 两种视图共用同一数据源：筛选为规则分组行，全部为纯活动行
-        LazyForEach(this.openSource, (row: GroupRow) => {
-          ListItem() {
-            this.groupRow(row)
-          }
-        }, (row: GroupRow) => row.key)
-        if (this.visibleOpen().length === 0) {
-          ListItem() {
-            Text(this.ruleCount === 0 ? '暂无可报名项目，可在设置页配置筛选规则' : '当前规则没有命中可报名项目')
-              .fontSize(13)
-              .fontColor($r('app.color.transparent_text'))
-              .width('100%')
-              .textAlign(TextAlign.Center)
-              .padding(16)
-          }
-        }
-
-        ListItem() {
-          Button('打开青春科大', { buttonStyle: ButtonStyleMode.NORMAL })
-            .width('100%')
-            .height(40)
-            .fontSize(16)
-            .fontColor(Color.White)
-            .backgroundColor(this.accentColor())
-            .onClick(() => {
-              pushNewUrl('青春科大', YOUNG_URL, this.pathStack);
-            })
-        }
-        .margin({ top: 8 })
+        .width('100%')
+        .layoutWeight(1)
+        .sticky(StickyStyle.Header)
+        .scrollBar(BarState.Auto)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
+        .borderRadius({ topLeft: 20, topRight: 20 })
+        .contentEndOffset(12)
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
       }
+      .padding({ left: 12, right: 12, top: 12 })
       .width('100%')
       .height('100%')
-      .scrollBar(BarState.Auto)
-      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
-      .padding({ left: 12, right: 12 })
-      .contentStartOffset(12)
-      .contentEndOffset(12)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
     }
     .title('第二课堂', {
@@ -418,6 +424,7 @@ struct SecondClassPage {
     })
     .backButtonIcon($r('app.media.close'))
     .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
+    .menus(this.menuItems)
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
     })

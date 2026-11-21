@@ -54,7 +54,12 @@ export struct GridComponent {
                 return;
 
               this.gridDialog = new CustomDialogController({
-                builder: CustomClickDialog({ gridIndex: this.gridIndex, index: index, copyMostUsedFunc: this.copyMostUsedFunc }),
+                builder: CustomClickDialog({
+                  gridIndex: this.gridIndex,
+                  index: index,
+                  clickTimes: FunctionOrder.getClickCount(this.gridIndex, index),
+                  copyMostUsedFunc: this.copyMostUsedFunc
+                }),
                 autoCancel: false,
                 gridCount: 4
               });
@@ -234,6 +239,7 @@ export struct MostRecentComponent {
                     builder: CustomClickDialog({
                       gridIndex: Number(preName.split('.')[0]),
                       index: Number(preName.split('.')[1]),
+                      clickTimes: FunctionOrder.getClickCount(Number(preName.split('.')[0]), Number(preName.split('.')[1])),
                       copyMostUsedFunc: this.copyMostUsedFunc
                     }),
                     autoCancel: false,

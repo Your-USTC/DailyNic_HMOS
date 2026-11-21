@@ -29,7 +29,6 @@ import BackgroundImage, { presetColor } from '../utils/BgImageManager'
 import { GridComponent, MostRecentComponent } from '../view/GridComponent'
 import { CardContainer } from '../view/home/CardContainer'
 import PasswordDialog from '../view/PasswordDialog'
-import NicknameDialog from '../view/NicknameDialog'
 import ItemData from '../view/SettingsComponent'
 
 import display from '@ohos.display'
@@ -88,18 +87,13 @@ struct Index {
   @State currentIndex: number = 0; // 当前标签索引 (从0开始), 初始值即为默认标签索引
   private tabsController: HdsTabsController = new HdsTabsController();
 
-  @Provide displayUsername: string = accountInfoProvider.getUID();
+  @Provide stuID: string = accountInfoProvider.getUID(); // 以便与教务系统的 studentID 区分开
   @Provide nickname: string = UnifiedPreferences.getSync(NICKNAME_KEY);
   dialogController: CustomDialogController = new CustomDialogController({
     builder: PasswordDialog({
       isFromSetting: true,
     }),
     autoCancel: false,
-    gridCount: 4
-  });
-  nicknameDialogController: CustomDialogController = new CustomDialogController({
-    builder: NicknameDialog(),
-    autoCancel: true,
     gridCount: 4
   });
 
@@ -189,7 +183,6 @@ struct Index {
   @State secondClassNextTitle: string = '';
   @State secondClassNextStart: number = 0;
   @State secondClassNextLocation: string = '';
-  @State secondClassFetchedAt: number = 0;
   @State notifications: IndexNotice[] = [];
   @State notificationCount: number = 0;
   @State showNotifications: boolean = false;
@@ -268,7 +261,6 @@ struct Index {
     this.secondClassRemindEnabled = UnifiedPreferences.getBoolSync(SECOND_CLASS_REMIND_KEY, false);
     const snapshot = SecondClassStorage.getSnapshot();
     const now = Date.now();
-    this.secondClassFetchedAt = snapshot.fetchedAt;
     let next: SecondClassActivity | null = null;
     for (let i = 0; i < snapshot.activities.length; i++) {
       const activity = snapshot.activities[i];
@@ -1290,20 +1282,6 @@ struct Index {
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                 }
-
-                if (this.secondClassRemindEnabled && this.secondClassHitCount > 0) {
-                  Text(`有 ${this.secondClassHitCount} 个未报名项目符合筛选条件`)
-                    .fontSize(12)
-                    .fontColor($r('app.color.red'))
-                    .width('100%')
-                }
-
-                if (this.secondClassFetchedAt > 0) {
-                  Text(`更新于 ${secondClassTimeText(this.secondClassFetchedAt)}`)
-                    .fontSize(11)
-                    .fontColor($r('app.color.transparent_text'))
-                    .width('100%')
-                }
               }
               .width('100%')
               .padding({ left: 16, right: 16, top: 8, bottom: 12 })
@@ -1401,72 +1379,32 @@ struct Index {
               .onClick(() => BackgroundImage.pickAvatar().then(() => {
                 this.avatar = BackgroundImage.avatar;
               }))
-            Text(this.displayUsername || $r('app.string.welcome_to_app'))
-              .fontSize(18)
-              .fontWeight(FontWeight.Bold)
-              .layoutWeight(1)
-              .wordBreak(WordBreak.BREAK_ALL)
+            Column() {
+              Text(this.nickname || this.stuID)
+                .fontSize(18)
+                .fontWeight(FontWeight.Bold)
+                .wordBreak(WordBreak.BREAK_ALL)
+                .width('100%')
+                .margin({ bottom: 3 })
+              Text(this.nickname === '' ? $r('app.string.welcome_to_app') : this.stuID)
+                .fontSize(13)
+                .width('100%')
+                .fontColor($r('app.color.transparent_text'))
+            }
+            .layoutWeight(1)
 
             Button({ buttonStyle: ButtonStyleMode.NORMAL, type: ButtonType.Circle }) {
-              Image($r('app.media.person'))
+              Image($r('app.media.key_horizontal'))
                 .height(20)
                 .width(20)
             }
             .width(36)
             .height(36)
-            .onClick(() => {
-              pushNewUrl($r('app.string.GeRenZhongXin'),
-                'https://id.ustc.edu.cn/gate/cas-success/personal-center-home-page', this.pageInfo);
-            })
+            .onClick(() => this.dialogController.open())
           }
           .width('100%')
           .padding(12)
         }
-
-        ListItem() {
-          Row() {
-            Image($r('app.media.edit'))
-              .height('22vp')
-              .margin({ left: '16vp', right: '12vp' })
-              .draggable(false)
-            Text($r('app.string.set_nickname'))
-              .fontSize('16fp')
-              .fontColor($r('app.color.normal_text'))
-            Blank()
-            Text(this.nickname === '' ? $r('app.string.not_set') : this.nickname)
-              .fontSize('14fp')
-              .fontColor($r('app.color.transparent_text'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .constraintSize({ maxWidth: '45%' })
-            Image($r('app.media.right_arrow'))
-              .width('12vp')
-              .height('12vp')
-              .margin({ left: '8vp' })
-              .draggable(false)
-          }
-          .width('100%')
-          .height('48vp')
-          .padding({
-            left: '8vp',
-            right: '22vp'
-          })
-        }
-        .stateStyles({
-          normal: { .backgroundColor(Color.Transparent) },
-          clicked: { .backgroundColor($r('app.color.press_background')) }
-        })
-        .onClick(() => this.nicknameDialogController.open())
-
-        ListItem() {
-          this.settingCell(new ItemData(SettingId.OAuthAccount, $r('app.string.set_account_info'), $r('app.media.key_horizontal')))
-        }
-        .height('48vp')
-        .stateStyles({
-          normal: { .backgroundColor(Color.Transparent) },
-          clicked: { .backgroundColor($r('app.color.press_background')) }
-        })
-        .onClick(() => this.dialogController.open())
 
         ListItem() {
           this.settingCell(new ItemData(SettingId.AutoSync, $r('app.string.auto_update'), $r('app.media.cloud_sync')))
@@ -1707,14 +1645,7 @@ struct Index {
         enableComponentSafeArea: true,
         content: {
           title: { mainTitle: this.tabTitle() },
-          menu: this.currentIndex === 1 ? {
-            value: [{
-              content: {
-                icon: this.functionSearchMode ? $r('sys.symbol.xmark') : $r('sys.symbol.magnifyingglass'),
-                action: (): void => this.toggleFunctionSearch()
-              }
-            }]
-          } : {
+          menu: this.currentIndex === 0 ? {
             value: [{
               content: {
                 icon: $r('sys.symbol.bell'),
@@ -1724,7 +1655,21 @@ struct Index {
                 count: this.notificationCount
               }
             }]
-          },
+          } : (this.currentIndex === 1 ? {
+            value: [{
+              content: {
+                icon: this.functionSearchMode ? $r('sys.symbol.xmark') : $r('sys.symbol.magnifyingglass'),
+                action: (): void => this.toggleFunctionSearch()
+              }
+            }]
+          } : {
+            value: [{
+              content: {
+                icon: $r('app.media.person'),
+                action: (): void => pushNewUrl($r('app.string.GeRenZhongXin'), 'https://id.ustc.edu.cn/gate/cas-success/personal-center-home-page', this.pageInfo)
+              }
+            }]
+          }),
           bottomBuilder: this.currentIndex === 1 ? {
             builder: (): void => this.functionTitleArea(),
             height: '59vp'
