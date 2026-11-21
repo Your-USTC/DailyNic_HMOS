@@ -3,7 +3,8 @@ import * as tools from '../utils/tools'
 import examManager, { areExamAttributesEqual } from '../utils/ExamManager';
 import { examAttribute } from '../utils/ExamStorage';
 import BackgroundImage, { presetColor } from '../utils/BgImageManager';
-import { FULL_TIME_FORMAT } from '../constants/BasicConstants';
+import { FULL_TIME_FORMAT, hostContext } from '../constants/BasicConstants';
+import { AUTO_SYNC_UPDATED_EVENT } from '../utils/sync/AutoSyncManager';
 import MessageDialog from '../view/MessageDialog';
 
 @Builder
@@ -18,6 +19,7 @@ struct ExamDetail {
   context: UIContext = this.getUIContext();
   @State examInfo: examAttribute[] = [];
   @State currentTime: Date = new Date();
+  private autoSyncListener: ((sourceId: string) => void) | null = null;
 
   msgDialogController?: CustomDialogController;
   /**
@@ -395,6 +397,23 @@ struct ExamDetail {
       }
     }
   ]
+
+  aboutToAppear(): void {
+    this.autoSyncListener = (_sourceId: string): void => {
+      examManager.readStoredExam();
+      this.examInfo = examManager.allExamInfo;
+      this.currentTime = new Date();
+    };
+    hostContext().eventHub.on(AUTO_SYNC_UPDATED_EVENT, this.autoSyncListener);
+  }
+
+  aboutToDisappear(): void {
+    const listener = this.autoSyncListener;
+    if (listener !== null) {
+      hostContext().eventHub.off(AUTO_SYNC_UPDATED_EVENT, listener);
+      this.autoSyncListener = null;
+    }
+  }
 
   pathStack: NavPathStack = new NavPathStack();
   build() {

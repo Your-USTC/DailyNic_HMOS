@@ -107,6 +107,8 @@ export default class EntryAbility extends UIAbility {
   onBackground(): void {
     // Ability has back to background
     UnifiedPreferences.putSync('FaultOccurred', false);
+    // 同步期间进入后台：取消在途请求，不写半成品，下次冷启动重跑
+    AutoSyncManager.cancel();
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onBackground');
   }
 }
