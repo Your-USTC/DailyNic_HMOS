@@ -1,6 +1,6 @@
 import UnifiedPreferences, {
   AUTO_SYNC_ALLOW_FALLBACK_KEY, AUTO_SYNC_ENABLED_KEY, AUTO_SYNC_EXAM_KEY, AUTO_SYNC_LIBRARY_KEY,
-  AUTO_SYNC_SCHEDULE_KEY, AUTO_SYNC_SECOND_CLASS_KEY, AUTO_SYNC_SEMESTER_KEY
+  AUTO_SYNC_SCHEDULE_KEY, AUTO_SYNC_SECOND_CLASS_KEY, AUTO_SYNC_SEMESTER_KEY, SECOND_CLASS_REMIND_KEY
 } from '../utils/UnifyPreference';
 import ScheduleManager from '../utils/Classes/ScheduleManager';
 import AutoSyncManager from '../utils/sync/AutoSyncManager';
@@ -10,6 +10,9 @@ import { intervalLabelFor, intervalMsFor, intervalOptionsFor, setIntervalMsFor }
 import TgcStore from '../utils/sync/TgcStore';
 import { clearAllLoginState } from '../utils/sync/CookieBridge';
 import BackgroundImage, { presetColor } from '../utils/BgImageManager';
+import * as SecondClassReminder from '../utils/SecondClassReminder';
+import { SECOND_CLASS_REMIND_UPDATED_EVENT } from '../utils/SecondClassReminder';
+import { hostContext } from '../constants/BasicConstants';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -30,6 +33,8 @@ struct SyncSettings {
   @State examOn: boolean = true;
   @State libraryOn: boolean = true;
   @State secondClassOn: boolean = false;
+  @State secondClassRemind: boolean = false;
+  @State remindRuleLabel: string = '不筛选';
   @State allowFallback: boolean = true;
   @State semesterLabel: string = '不指定';
   @State academicIntervalLabel: string = '1 天';
@@ -42,6 +47,7 @@ struct SyncSettings {
   @State libraryStatus: SourceStatus = emptySourceStatus();
   @State secondClassStatus: SourceStatus = emptySourceStatus();
   private alive: boolean = true;
+  private pathStack: NavPathStack = new NavPathStack();
 
   aboutToAppear(): void {
     this.reload();
@@ -62,9 +68,11 @@ struct SyncSettings {
     this.examOn = UnifiedPreferences.getBoolSync(AUTO_SYNC_EXAM_KEY, true);
     this.libraryOn = UnifiedPreferences.getBoolSync(AUTO_SYNC_LIBRARY_KEY, true);
     this.secondClassOn = UnifiedPreferences.getBoolSync(AUTO_SYNC_SECOND_CLASS_KEY, false);
+    this.secondClassRemind = UnifiedPreferences.getBoolSync(SECOND_CLASS_REMIND_KEY, false);
     this.allowFallback = UnifiedPreferences.getBoolSync(AUTO_SYNC_ALLOW_FALLBACK_KEY, true);
     this.refreshSemesterLabel();
     this.refreshIntervalLabels();
+    this.refreshRemindRuleLabel();
     this.refreshStatuses();
     this.tgcSavedAt = TgcStore.savedAt();
   }
@@ -92,6 +100,25 @@ struct SyncSettings {
   private refreshIntervalLabels(): void {
     this.academicIntervalLabel = intervalLabelFor('schedule');
     this.libraryIntervalLabel = intervalLabelFor('library');
+  }
+
+  private refreshRemindRuleLabel(): void {
+    const rules = SecondClassReminder.getRules();
+    if (rules.length === 0) {
+      this.remindRuleLabel = '不筛选';
+    } else if (rules.length === 1) {
+      this.remindRuleLabel = rules[0].name;
+    } else {
+      this.remindRuleLabel = `${rules.length} 条规则`;
+    }
+  }
+
+  private notifyRemindChanged(): void {
+    hostContext().eventHub.emit(SECOND_CLASS_REMIND_UPDATED_EVENT);
+  }
+
+  private openRemindRules(): void {
+    this.pathStack.pushPath({ name: 'SecondClassRulePage' });
   }
 
   private pickSemester(): void {
@@ -436,6 +463,58 @@ struct SyncSettings {
           .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
           .backgroundBlurStyle(BackgroundImage.blurLevel)
 
+          // 第二课堂：提醒与展示入口
+          Column() {
+            Text('第二课堂')
+              .fontSize(13)
+              .fontColor($r('app.color.transparent_text'))
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 12, bottom: 4 })
+
+            SyncToggleRow({
+              title: '第二课堂提醒',
+              desc: '未报名项目命中规则时在首页提示；只在 App 内展示，不发送系统通知',
+              isOn: this.secondClassRemind,
+              accentColor: this.accentColor(),
+              onToggle: (value: boolean) => {
+                this.secondClassRemind = value;
+                UnifiedPreferences.putSync(SECOND_CLASS_REMIND_KEY, value);
+                // 首次打开且未配置规则时，先写入「全部未报名项目」，用户可再进规则页细分
+                if (value && SecondClassReminder.getRules().length === 0) {
+                  SecondClassReminder.setRules([SecondClassReminder.createRule('全部未报名项目', {})]);
+                  this.refreshRemindRuleLabel();
+                }
+                this.notifyRemindChanged();
+              }
+            })
+            Divider()
+              .strokeWidth('0.6vp')
+              .color($r('sys.color.comp_divider'))
+              .margin({ left: 16, right: 16 })
+
+            SyncSelectRow({
+              title: '提醒规则',
+              value: this.remindRuleLabel,
+              desc: '按「时间 + 模块 + 关键词」自由组合，可添加多条；不筛选时只在详情页查看全部可报名项目',
+              onTap: () => this.openRemindRules()
+            })
+            Divider()
+              .strokeWidth('0.6vp')
+              .color($r('sys.color.comp_divider'))
+              .margin({ left: 16, right: 16 })
+
+            SyncSelectRow({
+              title: '查看第二课堂',
+              value: '',
+              desc: '已获学时、已报名活动与可报名项目',
+              onTap: () => this.pathStack.pushPath({ name: 'SecondClassPage' })
+            })
+          }
+          .width('100%')
+          .borderRadius(20)
+          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
+          .backgroundBlurStyle(BackgroundImage.blurLevel)
+
           // 登录兜底
           Column() {
             SyncToggleRow({
@@ -515,6 +594,12 @@ struct SyncSettings {
     })
     .backButtonIcon($r('app.media.close'))
     .backgroundColor(BackgroundImage.showImage ? '#0000' : $r('app.color.normal_background'))
+    .onReady((context: NavDestinationContext) => {
+      this.pathStack = context.pathStack;
+    })
+    .onShown(() => {
+      this.refreshRemindRuleLabel();
+    })
   }
 }
 
