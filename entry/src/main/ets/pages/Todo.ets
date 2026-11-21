@@ -7,6 +7,8 @@ import {
 } from '../utils/TodoStorage';
 import ScheduleManager from '../utils/Classes/ScheduleManager';
 import * as ScheduleStorage from '../utils/ScheduleStorage';
+import { hostContext } from '../constants/BasicConstants';
+import { AUTO_SYNC_UPDATED_EVENT } from '../utils/sync/AutoSyncManager';
 import { classAttribute } from '../constants/ScheduleSources';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { camera, cameraPicker } from '@kit.CameraKit';
@@ -63,6 +65,22 @@ struct TodoPage {
 
   pathStack: NavPathStack = new NavPathStack();
   msgDialogController?: CustomDialogController;
+  private autoSyncListener: ((sourceId: string) => void) | null = null;
+
+  aboutToAppear(): void {
+    this.autoSyncListener = (_sourceId: string): void => {
+      this.refresh();
+    };
+    hostContext().eventHub.on(AUTO_SYNC_UPDATED_EVENT, this.autoSyncListener);
+  }
+
+  aboutToDisappear(): void {
+    const listener = this.autoSyncListener;
+    if (listener !== null) {
+      hostContext().eventHub.off(AUTO_SYNC_UPDATED_EVENT, listener);
+      this.autoSyncListener = null;
+    }
+  }
 
   /** 当前列表（已过滤、已按有效时间升序），index 为原始数组下标 */
   @State todoList: IndexedTodoItem[] = [];

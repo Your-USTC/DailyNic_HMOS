@@ -11,7 +11,8 @@ import examManager from '../utils/ExamManager'
 import * as FunctionOrder from '../utils/FunctionOrder'
 import ScheduleManager from '../utils/Classes/ScheduleManager'
 import * as tools from '../utils/tools'
-import UnifiedPreferences, { millisecondsPerWeek } from '../utils/UnifyPreference'
+import UnifiedPreferences, { AUTO_SYNC_ENABLED_KEY, millisecondsPerWeek } from '../utils/UnifyPreference'
+import AutoSyncManager, { AUTO_SYNC_UPDATED_EVENT } from '../utils/sync/AutoSyncManager'
 import WriteCalendar from '../utils/WriteCalendar'
 import { TodoItem, TodoType, IndexedTodoItem, filterItems, getEffectiveTime } from '../utils/TodoStorage'
 
@@ -104,6 +105,8 @@ struct Index {
   @State webBackPress: boolean = UnifiedPreferences.getBoolSync('webBackPress', true);
   @State currentTime: Date = new Date();
   private autoRefreshTimer: number = -1;
+  private autoSyncTimer: number = -1;
+  private autoSyncListener: ((sourceId: string) => void) | null = null;
 
   onPageShow(): void { // 切后台回来时也执行，即使不在当前页面
     console.log('test!!!')
@@ -134,9 +137,45 @@ struct Index {
     }, delay);
   }
 
+  /** 延后到首帧之后，避免与首页渲染、协议弹窗和版本更新提示竞争 */
+  private scheduleAutoSync(): void {
+    this.autoSyncTimer = setTimeout(() => {
+      this.autoSyncTimer = -1;
+      this.requestAutoSync();
+    }, 2000);
+  }
+
+  private requestAutoSync(): void {
+    // 总开关默认关闭：未开启时不发起任何自动更新请求
+    if (!UnifiedPreferences.getBoolSync(AUTO_SYNC_ENABLED_KEY, false)) {
+      return;
+    }
+    // 首次启动由《用户协议》页面接管，不在本次冷启动触发
+    if (UnifiedPreferences.getBoolSync('InitialLaunch', true)) {
+      return;
+    }
+    // FaultOccurred 在进入后台/进程结束时置 false：启动后立刻切走时不发起请求
+    if (!UnifiedPreferences.getBoolSync('FaultOccurred', false)) {
+      return;
+    }
+    // 所有来源都未到更新间隔时不创建会话
+    if (!AutoSyncManager.hasDueSource()) {
+      return;
+    }
+    AutoSyncManager.runNow('coldStart').catch((err: Error) => {
+      console.error(`AutoSync ERROR: [${err.name}] ${err.message}`);
+    });
+  }
+
   aboutToAppear(): void { // 仅在 app 启动时执行
     // 保存 hostContext
     initHostContext(this.getUIContext().getHostContext() as common.UIAbilityContext);
+    // 自动更新写库后刷新首页课程、考试与待办
+    this.autoSyncListener = (_sourceId: string): void => {
+      this.refreshInfo();
+      this.refreshTodo();
+    };
+    hostContext().eventHub.on(AUTO_SYNC_UPDATED_EVENT, this.autoSyncListener);
     // 快捷方式跳转
     hostContext().eventHub.on('navigation', (path: string) => {
       let paths = this.pageInfo.getAllPathName();
@@ -171,6 +210,19 @@ struct Index {
     } else if (UnifiedPreferences.getSync('AppVersion') !== currentAppVersion) {
       this.getUIContext().getRouter().pushUrl({ url: 'pages/UpdateLog' })
         .catch((err: Error) => { console.error(`Router ERROR: [${err.name}] ${err.message}`) });
+    }
+    this.scheduleAutoSync();
+  }
+
+  aboutToDisappear(): void {
+    if (this.autoSyncTimer !== -1) {
+      clearTimeout(this.autoSyncTimer);
+      this.autoSyncTimer = -1;
+    }
+    const listener = this.autoSyncListener;
+    if (listener !== null) {
+      hostContext().eventHub.off(AUTO_SYNC_UPDATED_EVENT, listener);
+      this.autoSyncListener = null;
     }
   }
 

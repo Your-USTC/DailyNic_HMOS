@@ -10,7 +10,8 @@ import UnifiedPreferences, { millisecondsPerWeek } from '../utils/UnifyPreferenc
 import BackgroundImage, { presetColor } from '../utils/BgImageManager';
 import RenameDialog from '../view/RenameDialog';
 import { JSON } from '@kit.ArkTS';
-import { currentScheduleVersion, FULL_TIME_FORMAT } from '../constants/BasicConstants';
+import { currentScheduleVersion, FULL_TIME_FORMAT, hostContext } from '../constants/BasicConstants';
+import { AUTO_SYNC_UPDATED_EVENT } from '../utils/sync/AutoSyncManager';
 import MessageDialog from '../view/MessageDialog';
 
 interface PopupOnStateChangeInfo {
@@ -51,6 +52,7 @@ struct Schedule {
   @State timeLineFraction: number = 0; // 当前时刻在课表纵向上的位置（0~1）
   @State timeLineLeftPercent: number = 12.5; // 时刻线左端位置，即今天所在列
   private timeLineTimer: number = -1;
+  private autoSyncListener: ((sourceId: string) => void) | null = null;
 
   msgDialogController?: CustomDialogController;
   @State showXiuHint: boolean = false;
@@ -925,12 +927,22 @@ struct Schedule {
   aboutToAppear(): void {
     this.updateTimeLine();
     this.timeLineTimer = setInterval(() => this.updateTimeLine(), 60000); // 每60秒刷新一次
+    this.autoSyncListener = (_sourceId: string): void => {
+      this.initSchedule();
+      this.refreshGrid();
+    };
+    hostContext().eventHub.on(AUTO_SYNC_UPDATED_EVENT, this.autoSyncListener);
   }
 
   aboutToDisappear(): void {
     if (this.timeLineTimer !== -1) {
       clearInterval(this.timeLineTimer);
       this.timeLineTimer = -1;
+    }
+    const listener = this.autoSyncListener;
+    if (listener !== null) {
+      hostContext().eventHub.off(AUTO_SYNC_UPDATED_EVENT, listener);
+      this.autoSyncListener = null;
     }
   }
 
