@@ -338,6 +338,10 @@ export function evaluate(snapshot: SecondClassSnapshot, now: number): SecondClas
       if (activity.applied || activity.endTime <= now) {
         continue;
       }
+      // 报名截止已过：快照可能过期，不再作为未报名候选
+      if (activity.applyEndTime !== undefined && activity.applyEndTime <= now) {
+        continue;
+      }
       if (!ruleMatches(rule, activity, now)) {
         continue;
       }
