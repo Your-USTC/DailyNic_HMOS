@@ -11,10 +11,16 @@ import examManager from '../utils/ExamManager'
 import * as FunctionOrder from '../utils/FunctionOrder'
 import ScheduleManager from '../utils/Classes/ScheduleManager'
 import * as tools from '../utils/tools'
-import UnifiedPreferences, { AUTO_SYNC_ENABLED_KEY, millisecondsPerWeek } from '../utils/UnifyPreference'
+import UnifiedPreferences, {
+  AUTO_SYNC_ENABLED_KEY, millisecondsPerWeek, SECOND_CLASS_REMIND_KEY, SHOW_SECOND_CLASS_KEY
+} from '../utils/UnifyPreference'
 import AutoSyncManager, { AUTO_SYNC_UPDATED_EVENT } from '../utils/sync/AutoSyncManager'
 import WriteCalendar from '../utils/WriteCalendar'
 import { TodoItem, TodoType, IndexedTodoItem, filterItems, getEffectiveTime, todoTimeDescription } from '../utils/TodoStorage'
+import * as SecondClassStorage from '../utils/SecondClassStorage';
+import { SecondClassActivity } from '../utils/SecondClassStorage';
+import * as SecondClassReminder from '../utils/SecondClassReminder';
+import { SECOND_CLASS_REMIND_UPDATED_EVENT } from '../utils/SecondClassReminder';
 
 import BackgroundImage, { presetColor } from '../utils/BgImageManager'
 import { GridComponent, MostRecentComponent } from '../view/GridComponent'
@@ -31,6 +37,34 @@ import { LinkSet, LINK, MultiLink } from '../constants/Links'
 import { pushIndexPage, pushNewUrl } from '../utils/PageRouter'
 import { SearchResultItem, doSearch, SearchResultComponent } from '../view/FunctionSearch'
 // import { SplitPlaceholder } from '../view/SplitPlaceholder'
+
+function secondClassTimeText(timestamp: number): string {
+  const date = new Date(timestamp);
+  const now = new Date();
+  const hh = date.getHours().toString().padStart(2, '0');
+  const mm = date.getMinutes().toString().padStart(2, '0');
+  if (date.getFullYear() === now.getFullYear()) {
+    return `${date.getMonth() + 1}月${date.getDate()}日 ${hh}:${mm}`;
+  }
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${hh}:${mm}`;
+}
+
+function secondClassCountdown(start: number, now: number): string {
+  const diff = start - now;
+  if (diff <= 0) {
+    return '进行中';
+  }
+  const days = Math.floor(diff / 86400000);
+  const hours = Math.floor((diff % 86400000) / 3600000);
+  const minutes = Math.floor((diff % 3600000) / 60000);
+  if (days > 0) {
+    return `${days} 天 ${hours} 时后`;
+  }
+  if (hours > 0) {
+    return `${hours} 时 ${minutes} 分后`;
+  }
+  return `${minutes} 分后`;
+}
 
 // 滚动条参数
 enum ScrollPosition {
@@ -103,13 +137,23 @@ struct Index {
   @State showRecentCourse: boolean = UnifiedPreferences.getBoolSync('showRecentCourse', true);
   @State showExamDetail: boolean = UnifiedPreferences.getBoolSync('showExamDetail', true);
   @State showTodo: boolean = UnifiedPreferences.getBoolSync('showTodo', true);
+  @State showSecondClass: boolean = UnifiedPreferences.getBoolSync(SHOW_SECOND_CLASS_KEY, false);
+  @State secondClassRemindEnabled: boolean = UnifiedPreferences.getBoolSync(SECOND_CLASS_REMIND_KEY, false);
+  @State secondClassHitCount: number = 0;
+  @State secondClassEarned: number = 0;
+  @State secondClassNextTitle: string = '';
+  @State secondClassNextStart: number = 0;
+  @State secondClassNextLocation: string = '';
+  @State secondClassFetchedAt: number = 0;
   @State webAutoDarkMode: boolean = UnifiedPreferences.getBoolSync('webAutoDarkMode', true);
   @State webBackPress: boolean = UnifiedPreferences.getBoolSync('webBackPress', true);
   @State currentTime: Date = new Date();
   private autoRefreshTimer: number = -1;
   private autoRefreshAlignTimer: number = -1;
   private autoSyncTimer: number = -1;
+  private secondClassTimer: number = -1;
   private autoSyncListener: ((sourceId: string) => void) | null = null;
+  private secondClassListener: (() => void) | null = null;
   private navigationListener: ((path: string) => void) | null = null;
 
   onPageShow(): void { // 切后台回来时也执行，即使不在当前页面
@@ -161,6 +205,36 @@ struct Index {
     }, 2000);
   }
 
+  /** 第二课堂提示条与卡片：自动更新关闭或失败时也用本地快照求值，仅纯本地计算 */
+  private scheduleSecondClass(): void {
+    this.secondClassTimer = setTimeout(() => {
+      this.secondClassTimer = -1;
+      this.refreshSecondClass();
+    }, 1200);
+  }
+
+  private refreshSecondClass(): void {
+    this.showSecondClass = UnifiedPreferences.getBoolSync(SHOW_SECOND_CLASS_KEY, false);
+    this.secondClassRemindEnabled = UnifiedPreferences.getBoolSync(SECOND_CLASS_REMIND_KEY, false);
+    const snapshot = SecondClassStorage.getSnapshot();
+    const now = Date.now();
+    this.secondClassEarned = snapshot.totalEarned;
+    this.secondClassFetchedAt = snapshot.fetchedAt;
+    let next: SecondClassActivity | null = null;
+    for (let i = 0; i < snapshot.activities.length; i++) {
+      const activity = snapshot.activities[i];
+      if (activity.applied && activity.endTime > now) {
+        next = activity;
+        break;
+      }
+    }
+    this.secondClassNextTitle = next === null ? '暂无未结束的已报名活动' : next.title;
+    this.secondClassNextStart = next === null ? 0 : next.startTime;
+    this.secondClassNextLocation = next === null ? '' : next.location;
+    this.secondClassHitCount = this.secondClassRemindEnabled ?
+      SecondClassReminder.evaluate(snapshot, now).unacknowledged : 0;
+  }
+
   private requestAutoSync(): void {
     // 总开关默认关闭：未开启时不发起任何自动更新请求
     if (!UnifiedPreferences.getBoolSync(AUTO_SYNC_ENABLED_KEY, false)) {
@@ -190,8 +264,16 @@ struct Index {
     this.autoSyncListener = (_sourceId: string): void => {
       this.refreshInfo();
       this.refreshTodo();
+      if (_sourceId === 'secondClass') {
+        this.refreshSecondClass();
+      }
     };
     hostContext().eventHub.on(AUTO_SYNC_UPDATED_EVENT, this.autoSyncListener);
+    // 详情页确认命中项或设置页切换提醒后，重算提示条与角标
+    this.secondClassListener = (): void => {
+      this.refreshSecondClass();
+    };
+    hostContext().eventHub.on(SECOND_CLASS_REMIND_UPDATED_EVENT, this.secondClassListener);
     // 快捷方式跳转
     this.navigationListener = (path: string): void => {
       let paths = this.pageInfo.getAllPathName();
@@ -229,6 +311,7 @@ struct Index {
         .catch((err: Error) => { console.error(`Router ERROR: [${err.name}] ${err.message}`) });
     }
     this.scheduleAutoSync();
+    this.scheduleSecondClass();
   }
 
   aboutToDisappear(): void {
@@ -237,10 +320,19 @@ struct Index {
       clearTimeout(this.autoSyncTimer);
       this.autoSyncTimer = -1;
     }
+    if (this.secondClassTimer !== -1) {
+      clearTimeout(this.secondClassTimer);
+      this.secondClassTimer = -1;
+    }
     const listener = this.autoSyncListener;
     if (listener !== null) {
       hostContext().eventHub.off(AUTO_SYNC_UPDATED_EVENT, listener);
       this.autoSyncListener = null;
+    }
+    const secondClassListener = this.secondClassListener;
+    if (secondClassListener !== null) {
+      hostContext().eventHub.off(SECOND_CLASS_REMIND_UPDATED_EVENT, secondClassListener);
+      this.secondClassListener = null;
     }
     const navListener = this.navigationListener;
     if (navListener !== null) {
@@ -350,6 +442,13 @@ struct Index {
         Toggle({ type: ToggleType.Switch, isOn: $$this.showTodo })
           .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
           .onChange((value: boolean) => this.saveToggle(SettingId.ShowTodo, value));
+      } else if (item.id === SettingId.ShowSecondClass) {
+        Toggle({ type: ToggleType.Switch, isOn: $$this.showSecondClass })
+          .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
+          .onChange((value: boolean) => {
+            this.saveToggle(SettingId.ShowSecondClass, value);
+            this.refreshSecondClass();
+          });
       } else if (item.id === SettingId.WebAutoDarkMode) {
         Toggle({ type: ToggleType.Switch, isOn: $$this.webAutoDarkMode })
           .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
@@ -441,7 +540,8 @@ struct Index {
 
   /** 首页卡片通用头部：居中标题 + 右箭头 + 整行按压高亮；传入 onRefresh 时左侧显示刷新按钮 */
   @Builder
-  cardHeader(title: ResourceStr, onTap: () => void, onRefresh?: () => void, refreshVisible: boolean = true) {
+  cardHeader(title: ResourceStr, onTap: () => void, onRefresh?: () => void, refreshVisible: boolean = true,
+    badgeCount: number = 0) {
     Row() {
       if (onRefresh !== undefined) {
         Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
@@ -463,6 +563,16 @@ struct Index {
         .fontSize(18)
         .fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.normal_text'))
+
+      if (badgeCount > 0) {
+        Text(badgeCount > 99 ? '99+' : badgeCount.toString())
+          .fontSize(11)
+          .fontColor(Color.White)
+          .backgroundColor($r('app.color.red'))
+          .borderRadius(9)
+          .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+          .margin({ left: 6 })
+      }
 
       Image($r('app.media.right_arrow'))
         .height(28)
@@ -502,6 +612,38 @@ struct Index {
    */
   @Builder pageStart() {
     List({ space: 10 }) {
+      // 第二课堂应用内提醒：多项命中合并为一条，点击进入详情
+      if (this.secondClassRemindEnabled && this.secondClassHitCount > 0) {
+        ListItem() {
+          CardContainer() {
+            Row({ space: 8 }) {
+              Text('第二课堂')
+                .fontSize(13)
+                .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+                .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+                .borderRadius(10)
+                .border({ width: 1, color: presetColor[BackgroundImage.themeColor].accentColor })
+
+              Text(`有 ${this.secondClassHitCount} 个未报名项目符合筛选条件`)
+                .fontSize(15)
+                .fontColor($r('app.color.normal_text'))
+                .layoutWeight(1)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+              Image($r('app.media.right_arrow'))
+                .height(20)
+                .width(20)
+                .draggable(false)
+            }
+            .width('100%')
+            .padding(12)
+            .onClick(() => pushIndexPage(this.pageInfo, 'SecondClassPage'))
+          }
+        }
+        .width('100%');
+      }
+
       // 每日签到
       if (this.showCheckIn) {
         ListItem() {
@@ -893,6 +1035,75 @@ struct Index {
       .width('100%')
       .margin({ top: 5 });
 
+      if (this.showSecondClass) {
+        ListItem() {
+          CardContainer() {
+            Column() {
+              this.cardHeader('第二课堂', (): void => {
+                pushIndexPage(this.pageInfo, 'SecondClassPage');
+              }, undefined, true, this.secondClassHitCount)
+
+              Divider();
+
+              Column({ space: 6 }) {
+                Row() {
+                  Text('已获学时')
+                    .fontSize(14)
+                    .fontColor($r('app.color.transparent_text'))
+                  Blank()
+                  Text(`${this.secondClassEarned} 学时`)
+                    .fontSize(18)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+                }
+                .width('100%')
+
+                Text(this.secondClassNextTitle)
+                  .fontSize(15)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor($r('app.color.normal_text'))
+                  .width('100%')
+                  .maxLines(2)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+                if (this.secondClassNextStart > 0) {
+                  Text(secondClassCountdown(this.secondClassNextStart, this.currentTime.getTime()))
+                    .fontSize(13)
+                    .fontColor($r('app.color.green'))
+                    .width('100%')
+
+                  Text(`${secondClassTimeText(this.secondClassNextStart)} ${this.secondClassNextLocation}`)
+                    .fontSize(13)
+                    .fontColor($r('app.color.transparent_text'))
+                    .width('100%')
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+
+                if (this.secondClassRemindEnabled && this.secondClassHitCount > 0) {
+                  Text(`有 ${this.secondClassHitCount} 个未报名项目符合筛选条件`)
+                    .fontSize(12)
+                    .fontColor($r('app.color.red'))
+                    .width('100%')
+                }
+
+                if (this.secondClassFetchedAt > 0) {
+                  Text(`更新于 ${secondClassTimeText(this.secondClassFetchedAt)}`)
+                    .fontSize(11)
+                    .fontColor($r('app.color.transparent_text'))
+                    .width('100%')
+                }
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 8, bottom: 12 })
+              .alignItems(HorizontalAlign.Start)
+            }
+          }
+        }
+        .width('100%')
+        .margin({ top: 5 });
+      }
+
       ListItem() {
         Text($r('app.string.not_newest'))
           .fontColor($r('app.color.transparent_text'))
@@ -1147,6 +1358,7 @@ struct Index {
       case SettingId.WebAutoDarkMode:
       case SettingId.WebBackPress:
       case SettingId.ShowTodo:
+      case SettingId.ShowSecondClass:
         break;
 
       case SettingId.ThemeSetting:

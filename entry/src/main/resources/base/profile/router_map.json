@@ -94,6 +94,16 @@
       "name": "SyncSettings",
       "pageSourceFile": "src/main/ets/pages/SyncSettings.ets",
       "buildFunction": "SyncSettingsBuilder"
+    },
+    {
+      "name": "SecondClassPage",
+      "pageSourceFile": "src/main/ets/pages/SecondClassPage.ets",
+      "buildFunction": "SecondClassBuilder"
+    },
+    {
+      "name": "SecondClassRulePage",
+      "pageSourceFile": "src/main/ets/pages/SecondClassRulePage.ets",
+      "buildFunction": "SecondClassRuleBuilder"
     }
   ]
 }

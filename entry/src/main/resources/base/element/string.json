@@ -1181,6 +1181,10 @@
       "value": "显示待办事项"
     },
     {
+      "name": "show_second_class_on_start_page",
+      "value": "显示第二课堂卡片"
+    },
+    {
       "name": "not_specify",
       "value": "不指定"
     },

@@ -29,6 +29,8 @@ export const AUTO_SYNC_EXAM_KEY = 'autoSyncExam';
 export const AUTO_SYNC_LIBRARY_KEY = 'autoSyncLibrary';
 export const AUTO_SYNC_SECOND_CLASS_KEY = 'autoSyncSecondClass';
 export const SHOW_SECOND_CLASS_KEY = 'showSecondClass';
+/** 第二课堂应用内提醒总开关，默认关闭；关闭时不求值、不显示提示条 */
+export const SECOND_CLASS_REMIND_KEY = 'secondClassRemindEnabled';
 export const AUTO_SYNC_ALLOW_FALLBACK_KEY = 'autoSyncAllowFallback';
 
 class UnifiedPreferences {

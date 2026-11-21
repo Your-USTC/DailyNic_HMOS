@@ -19,6 +19,7 @@ export enum SettingId {
   ExitApp,
   ShowTodo = 16,
   AutoSync,
+  ShowSecondClass,
 }
 
 export class SettingToggle {
@@ -37,6 +38,7 @@ export const SETTING_TOGGLES: SettingToggle[] = [
   new SettingToggle(SettingId.ShowRecentCourse, 'showRecentCourse'),
   new SettingToggle(SettingId.ShowExamDetail, 'showExamDetail'),
   new SettingToggle(SettingId.ShowTodo, 'showTodo'),
+  new SettingToggle(SettingId.ShowSecondClass, 'showSecondClass'),
   new SettingToggle(SettingId.WebAutoDarkMode, 'webAutoDarkMode'),
   new SettingToggle(SettingId.WebBackPress, 'webBackPress'),
 ];
@@ -56,6 +58,7 @@ export class SettingsData {
         new ItemData(SettingId.ShowRecentCourse, $r('app.string.show_schedule_on_start_page'), $r('app.media.list_square_bill'), $r("app.string.setting_toggle")),
         new ItemData(SettingId.ShowExamDetail, $r('app.string.show_exam_info_on_start_page'), $r('app.media.doc_plaintext_and_pencil'), $r("app.string.setting_toggle")),
         new ItemData(SettingId.ShowTodo, $r('app.string.show_todo_on_start_page'), $r('app.media.checkmark_clipboard'), $r("app.string.setting_toggle")),
+        new ItemData(SettingId.ShowSecondClass, $r('app.string.show_second_class_on_start_page'), $r('app.media.route_plan'), $r("app.string.setting_toggle")),
         new ItemData(SettingId.ThemeSetting, $r('app.string.theme_setting'), $r('app.media.penshape'))
       ],
       [
