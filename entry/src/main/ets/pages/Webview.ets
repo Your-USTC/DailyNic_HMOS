@@ -239,7 +239,7 @@ struct Webview {
           .javaScriptAccess(true)
           .width('100%')
           .height('100%')
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? undefined : '#0000')
+          .backgroundColor(BackgroundImage.blurLevel === undefined ? undefined : Color.Transparent)
           .darkMode(this.webAutoDarkMode ? WebDarkMode.Auto : WebDarkMode.Off)
           .forceDarkAccess(this.webAutoDarkMode)
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
@@ -577,11 +577,11 @@ struct Webview {
       .layoutWeight(1)
     }
     .title(this.customTitle(), {
-      backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : '#0000')
+      backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : Color.Transparent)
     })
     .hideBackButton(true)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
-    .backgroundColor(BackgroundImage.blurLevel === undefined ? undefined : '#0000')
+    .backgroundColor(BackgroundImage.blurLevel === undefined ? undefined : Color.Transparent)
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
 

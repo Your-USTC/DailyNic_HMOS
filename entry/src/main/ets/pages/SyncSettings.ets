@@ -227,10 +227,6 @@ struct SyncSettings {
     return status.message !== '' ? `${lastSuccess} · ${status.message}` : lastSuccess;
   }
 
-  private loginDesc(): string {
-    return this.tgcSavedAt > 0 ? `已保存登录状态（${this.formatTime(this.tgcSavedAt)}）` : '暂无已保存的登录状态';
-  }
-
   private onRunTap(): void {
     if (this.running) {
       AutoSyncManager.cancel();
@@ -340,7 +336,7 @@ struct SyncSettings {
           }
           .width('100%')
           .borderRadius(20)
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
+          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
           .backgroundBlurStyle(BackgroundImage.blurLevel)
 
           // 更新来源
@@ -409,7 +405,7 @@ struct SyncSettings {
           }
           .width('100%')
           .borderRadius(20)
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
+          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
           .backgroundBlurStyle(BackgroundImage.blurLevel)
 
           // 目标学期
@@ -423,7 +419,7 @@ struct SyncSettings {
           }
           .width('100%')
           .borderRadius(20)
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
+          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
           .backgroundBlurStyle(BackgroundImage.blurLevel)
 
           // 更新间隔
@@ -454,7 +450,7 @@ struct SyncSettings {
           }
           .width('100%')
           .borderRadius(20)
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
+          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
           .backgroundBlurStyle(BackgroundImage.blurLevel)
 
           // 第二课堂：提醒与展示入口
@@ -506,7 +502,7 @@ struct SyncSettings {
           }
           .width('100%')
           .borderRadius(20)
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
+          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
           .backgroundBlurStyle(BackgroundImage.blurLevel)
 
           // 登录兜底
@@ -524,58 +520,25 @@ struct SyncSettings {
           }
           .width('100%')
           .borderRadius(20)
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
+          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
           .backgroundBlurStyle(BackgroundImage.blurLevel)
 
           // 操作
-          Column({ space: 12 }) {
-            Button(this.running ? '取消更新' : '立即更新', { buttonStyle: ButtonStyleMode.NORMAL })
-              .width('100%')
-              .height(40)
-              .fontSize(16)
-              .fontColor(Color.White)
+          Row() {
+            Button(this.tgcSavedAt > 0 ? `清除登录状态（${this.formatTime(this.tgcSavedAt)}）` : '尚未尝试登录')
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
+              .fontColor($r('app.color.red'))
+              .layoutWeight(1)
+              .onClick(() => this.confirmClearLogin())
+
+            Button(this.running ? '取消更新' : '立即更新')
               .backgroundColor(this.running ? $r('app.color.red') : this.accentColor())
               .onClick(() => this.onRunTap())
-
-            Divider()
-              .strokeWidth('0.6vp')
-              .color($r('sys.color.comp_divider'))
-
-            Row({ space: 8 }) {
-              Column({ space: 2 }) {
-                Text('清除网页登录状态')
-                  .fontSize(16)
-                  .fontColor($r('app.color.red'))
-                Text(this.loginDesc())
-                  .fontSize(12)
-                  .fontColor($r('app.color.transparent_text'))
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1)
-
-              Image($r('app.media.right_arrow'))
-                .width('12vp')
-                .height('12vp')
-                .draggable(false)
-            }
-            .width('100%')
-            .onClick(() => this.confirmClearLogin())
           }
-          .width('100%')
-          .padding(16)
-          .borderRadius(20)
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
-          .backgroundBlurStyle(BackgroundImage.blurLevel)
-
-          Text('自动更新会在冷启动时使用已保存的统一身份认证账号访问校内站点，失败不影响正常使用；' +
-            '关闭后仍可在课表、考试、借阅等页面手动导入。')
-            .fontSize(12)
-            .fontColor($r('app.color.transparent_text'))
-            .width('100%')
-            .padding({ left: 4, right: 4, top: 4 })
+          .height(40)
         }
         .width('100%')
-        .padding({ left: 12, right: 12, top: 8, bottom: 24 })
+        .padding(12)
       }
       .width('100%')
       .height('100%')
@@ -584,16 +547,14 @@ struct SyncSettings {
     }
     .title($r('app.string.auto_update'), {
       backgroundBlurStyle: BackgroundImage.blurLevel,
-      backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : '#0000')
+      backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : Color.Transparent)
     })
     .backButtonIcon($r('app.media.close'))
-    .backgroundColor(BackgroundImage.showImage ? '#0000' : $r('app.color.normal_background'))
+    .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
     })
-    .onShown(() => {
-      this.refreshRemindRuleLabel();
-    })
+    .onShown(() => this.refreshRemindRuleLabel())
   }
 }
 

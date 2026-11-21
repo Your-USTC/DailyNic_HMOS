@@ -179,7 +179,7 @@ struct LibraryImportPage {
           .darkMode(this.webAutoDarkMode ? WebDarkMode.Auto : WebDarkMode.Off)
           .forceDarkAccess(this.webAutoDarkMode)
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? undefined : '#0000')
+          .backgroundColor(BackgroundImage.blurLevel === undefined ? undefined : Color.Transparent)
           .onErrorReceive((event) => {
             this.loadError = event.error.getErrorInfo();
           })
@@ -290,10 +290,10 @@ struct LibraryImportPage {
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
     }
     .title(this.customTitle(), {
-      backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : '#0000')
+      backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : Color.Transparent)
     })
     .hideBackButton(true)
-    .backgroundColor('#0000')
+    .backgroundColor(Color.Transparent)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;

@@ -441,7 +441,7 @@ struct ExamDetail {
           .height('80%')
           .justifyContent(FlexAlign.Center);
         } else {
-          List() {
+          List({ space: 12 }) {
             ForEach(this.examInfo, (singleExam: examAttribute) => {
               ListItem() {
                 Row() {
@@ -516,7 +516,6 @@ struct ExamDetail {
               }
               .width('100%')
               .padding({ top: 10, bottom: 10, left: 16, right: 16 })
-              .margin({ top: 8, bottom: 6 })
               .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : undefined)
               .backgroundBlurStyle(BackgroundImage.blurLevel)
               .borderRadius(20)
@@ -566,7 +565,7 @@ struct ExamDetail {
           .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
           .padding({ left: 12, right: 12 })
-          .contentStartOffset(4)
+          .contentStartOffset(12)
           .contentEndOffset(12)
         }
       }
@@ -579,7 +578,7 @@ struct ExamDetail {
         preferType: SheetType.CENTER,
         showClose: false,
         scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-        backgroundColor: '#0000',
+        backgroundColor: Color.Transparent,
         blurStyle: BlurStyle.Regular,
         onWillDismiss: ((DismissSheetAction: DismissSheetAction) => {
           if (this.startHour * 60 + this.startMinute > this.endHour * 60 + this.endMinute) {
@@ -619,7 +618,7 @@ struct ExamDetail {
     })
     .backButtonIcon($r('app.media.close'))
     .menus(this.menuItems)
-    .backgroundColor(BackgroundImage.showImage ? '#0000' : $r('app.color.normal_background'))
+    .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
 
