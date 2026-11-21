@@ -10,6 +10,8 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { SimpleLink } from '../constants/Links';
 
 const YOUNG_URL = 'https://id.ustc.edu.cn/cas/login?service=https:%2F%2Fyoung.ustc.edu.cn%2Flogin%2Fustc-h5-product%2Fpages%2Flogtransit%2Flogtransit';
+/** 报名截止进入 24 小时内才标红 */
+const DEADLINE_URGENT_MS = 24 * 60 * 60 * 1000;
 
 /** 可报名列表的一行：规则标题行或一条活动；「全部可报名」模式下只有活动行 */
 interface GroupRow {
@@ -116,7 +118,7 @@ struct SecondClassPage {
       }
       if (activity.applied) {
         applied.push(activity);
-      } else {
+      } else if (activity.applyEndTime === undefined || activity.applyEndTime > this.now) {
         open.push(activity);
       }
     }
@@ -204,6 +206,11 @@ struct SecondClassPage {
     return `报名截止 ${date.getMonth() + 1}月${date.getDate()}日 ${this.pad(date.getHours())}:${this.pad(date.getMinutes())}`;
   }
 
+  private deadlineUrgent(activity: SecondClassActivity): boolean {
+    const deadline = activity.applyEndTime;
+    return deadline !== undefined && deadline > this.now && deadline - this.now <= DEADLINE_URGENT_MS;
+  }
+
   private moduleSummary(module: SecondClassModule): string {
     if (module.required !== undefined && module.required > 0) {
       return `${module.name} ${module.earned}/${module.required}`;
@@ -246,7 +253,7 @@ struct SecondClassPage {
       if (this.applyDeadline(activity) !== '') {
         Text(this.applyDeadline(activity))
           .fontSize(12)
-          .fontColor($r('app.color.red'))
+          .fontColor(this.deadlineUrgent(activity) ? $r('app.color.red') : $r('app.color.transparent_text'))
       }
     }
     .width('100%')
