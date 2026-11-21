@@ -18,6 +18,7 @@ export enum SettingId {
   About,
   ExitApp,
   ShowTodo = 16,
+  AutoSync,
 }
 
 export class SettingToggle {

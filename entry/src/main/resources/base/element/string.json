@@ -1191,6 +1191,10 @@
     {
       "name": "search_function_placeholder",
       "value": "搜索：名称 / 链接 / 别名"
+    },
+    {
+      "name": "auto_update",
+      "value": "自动更新"
     }
   ]
 }
