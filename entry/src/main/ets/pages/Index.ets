@@ -31,7 +31,7 @@ import ItemData from '../view/SettingsComponent'
 import display from '@ohos.display'
 import { WantAbility } from '../utils/WantAbility'
 import { currentAppVersion, initHostContext, deviceType, hostContext } from '../constants/BasicConstants'
-import { hdsMaterial, HdsTabs, HdsTabsController } from '@kit.UIDesignKit'
+import { hdsMaterial, HdsNavigation, HdsNavigationTitleMode, HdsTabs, HdsTabsController, ScrollEffectType } from '@kit.UIDesignKit'
 import accountInfoProvider from '../utils/Encryption'
 import { LinkSet, LINK, MultiLink } from '../constants/Links'
 import { pushIndexPage, pushNewUrl } from '../utils/PageRouter'
@@ -64,13 +64,6 @@ function secondClassCountdown(start: number, now: number): string {
     return `${hours} 时 ${minutes} 分后`;
   }
   return `${minutes} 分后`;
-}
-
-// 滚动条参数
-enum ScrollPosition {
-  start = 0,
-  center = 1,
-  end = 2
 }
 
 // 主界面UI
@@ -117,8 +110,25 @@ struct Index {
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
     .onClick(() => {
       this.currentIndex = index
+      if (index !== 1) {
+        this.exitFunctionSearch();
+      }
       this.tabsController.changeIndex(this.currentIndex);
     })
+  }
+
+  /**
+   * 函数: 当前 Tab 对应的标题栏文字
+   */
+  private tabTitle(): ResourceStr {
+    switch (this.currentIndex) {
+      case 1:
+        return $r('app.string.page_function');
+      case 2:
+        return $r('app.string.page_settings');
+      default:
+        return $r('app.string.page_start');
+    }
   }
 
   /**
@@ -342,10 +352,7 @@ struct Index {
   /**
    * 全局资源: 功能
    */
-  @State listPosition: number = ScrollPosition.start;
-  @State scrollPosition: number = ScrollPosition.start;
   @State currentListIndex: number = 0;
-  private scrollerForScroll: Scroller = new Scroller();
   private scrollerForList: Scroller = new Scroller();
   private scrollerForTitle: Scroller = new Scroller();
 
@@ -370,8 +377,7 @@ struct Index {
             }
             .justifyContent(FlexAlign.Center)
             .onClick(() => {
-              this.scrollerForList.scrollToIndex(index);
-              this.scrollerForScroll.scrollEdge(Edge.Bottom);
+              this.scrollerForList.scrollToIndex(index + 1);
               this.scrollerForTitle.scrollToIndex(index);
               this.currentListIndex = index;
             })
@@ -388,11 +394,6 @@ struct Index {
     }
     .margin({ bottom: '8vp' })
     .padding({ left: '10vp', right: '10vp' })
-    .backgroundColor(BackgroundImage.showImage
-      ? (BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
-      : $r('app.color.normal_background'))
-    .backgroundBlurStyle(BackgroundImage.blurLevel)
-    .borderRadius(20)
   }
 
   @State copyMostUsedFunc: MultiLink[] = FunctionOrder.mostUsedFunc;
@@ -403,6 +404,54 @@ struct Index {
    */
   @State searchText: string = '';
   @State searchResults: SearchResultItem[] = [];
+  @State functionSearchMode: boolean = false; // 功能页标题栏：false 展示分类栏，true 展示搜索框
+
+  /**
+   * 功能页标题栏底部区域：默认分类栏，点标题栏按钮切换为搜索框
+   */
+  @Builder functionTitleArea() {
+    if (this.functionSearchMode) {
+      Column() {
+        Search({ value: this.searchText, placeholder: $r('app.string.search_function_placeholder') })
+          .id('functionSearch')
+          .width('100%')
+          .height(40)
+          .borderRadius(20)
+          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
+          .backgroundBlurStyle(BackgroundImage.blurLevel)
+          .onChange((value: string) => {
+            this.searchText = value;
+            this.searchResults = doSearch(value);
+          })
+      }
+      .height('59vp')
+      .padding({ left: '10vp', right: '10vp' })
+      .justifyContent(FlexAlign.Center)
+    } else {
+      this.listBuilder()
+    }
+  }
+
+  private toggleFunctionSearch(): void {
+    this.functionSearchMode = !this.functionSearchMode;
+    if (this.functionSearchMode) {
+      this.scrollerForList.scrollEdge(Edge.Top);
+      setTimeout((): void => {
+        this.getUIContext().getFocusController().requestFocus('functionSearch');
+      }, 50);
+    } else {
+      this.exitFunctionSearch();
+    }
+  }
+
+  private exitFunctionSearch(): void {
+    if (this.functionSearchMode) {
+      this.scrollerForList.scrollEdge(Edge.Top);
+    }
+    this.functionSearchMode = false;
+    this.searchText = '';
+    this.searchResults = [];
+  }
 
   /**
    * 全局资源: 设置
@@ -1102,121 +1151,59 @@ struct Index {
     .padding({ left: 12, right: 12 })
     .margin({ top: 8 })
     .contentEndOffset(90)
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    .clip(false) // 不裁剪越界内容，使上滑时列表穿到标题栏下方
+    .cachedCount(3, true) // 缓存移出屏幕的列表项，穿透到标题栏下方时不消失
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
   }
 
   /**
    * 页面: 功能
    */
   @Builder pageFunction() {
-    Column() {
-      // 搜索框
-      Search({ value: this.searchText, placeholder: $r('app.string.search_function_placeholder') })
-        .width('100%')
-        .height(40)
-        .borderRadius(20)
-        .margin({ bottom: 8 })
-        .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
-        .backgroundBlurStyle(BackgroundImage.blurLevel)
-        .onChange((value: string) => {
-          this.searchText = value;
-          this.searchResults = doSearch(value);
-        })
-
-      Scroll(this.scrollerForScroll) {
-        Column() {
-          if (this.searchText.trim() !== '') {
-            // 搜索结果
-            SearchResultComponent({
-              searchResults: this.searchResults,
+    List({ scroller: this.scrollerForList }) {
+      if (this.searchText.trim() !== '') {
+        // 搜索结果
+        ListItem() {
+          SearchResultComponent({
+            searchResults: this.searchResults,
+            pageInfo: this.pageInfo,
+            copyMostUsedFunc: this.copyMostUsedFunc
+          })
+        }
+      } else {
+        // 常用区 Grid
+        ListItem() {
+          MostRecentComponent({ gridData: this.copyMostUsedFunc, pageInfo: this.pageInfo, copyMostUsedFunc: this.copyMostUsedFunc })
+        }
+        // 常用区下面的所有功能区 GridComponent
+        ForEach(LINK, (item: LinkSet, index: number) => {
+          ListItem() {
+            GridComponent({
+              gridData: item,
+              gridIndex: index,
               pageInfo: this.pageInfo,
               copyMostUsedFunc: this.copyMostUsedFunc
             })
-
-            Blank().height(80)
-          } else {
-            // 常用区 Grid
-            MostRecentComponent({ gridData: this.copyMostUsedFunc, pageInfo: this.pageInfo, copyMostUsedFunc: this.copyMostUsedFunc })
-            // 常用区下面的所有功能区 GridComponent
-            this.listBuilder();
-            List({ scroller: this.scrollerForList }) {
-              ForEach(LINK, (item: LinkSet, index: number) => {
-                GridComponent({
-                  gridData: item,
-                  gridIndex: index,
-                  pageInfo: this.pageInfo,
-                  copyMostUsedFunc: this.copyMostUsedFunc
-                })
-              })//, (item: GridData,index:number) => index + JSON.stringify(item))
-
-              ListItem().height('100%')
-            }
-            // .padding({ bottom: '40vp' })
-            .borderRadius({ topLeft: 20, topRight: 20 })
-            .edgeEffect(EdgeEffect.Spring)
-            .scrollBar(BarState.Off)
-            .onReachStart(() => {
-              this.listPosition = ScrollPosition.start;
-            })
-            .onReachEnd(() => {
-              this.listPosition = ScrollPosition.end;
-            })
-            .onScrollIndex((start: number) => {
-              this.currentListIndex = start
-              this.scrollerForTitle.scrollToIndex(this.currentListIndex);
-            })
-            .onScrollFrameBegin((offset: number) => {
-              if (this.currentListIndex === LINK.length - 1 && offset > 0) {
-                return { offsetRemain: 0 }
-              }
-              if (!((this.listPosition === ScrollPosition.start && offset < 0) ||
-                (this.listPosition === ScrollPosition.end && offset > 0))) {
-                this.listPosition = ScrollPosition.center;
-              }
-              if (this.scrollPosition === ScrollPosition.end &&
-                (this.listPosition != ScrollPosition.start || offset > 0)) {
-                return { offsetRemain: offset };
-              } else {
-                this.scrollerForScroll.scrollBy(0, offset)
-                return { offsetRemain: offset };
-              }
-            })
-            .width('100%')
-            .height("calc(100% - 59vp)") // this.listBuilder的高度：51 + 8 = 59
           }
-        }
+        }, (item: LinkSet, index:number) => index.toString())
       }
-      .align(Alignment.Top)
-      .scrollBar(BarState.Off)
-      .borderRadius({ topLeft: 20, topRight: 20 })
-      .width('100%')
-      .layoutWeight(1) // 顶部搜索框占位，占满剩余高度
-      .edgeEffect(EdgeEffect.None)
-      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-      .onWillScroll((yOffset: number) => {
-        if (!((this.scrollPosition === ScrollPosition.start && yOffset < 0) || (this.scrollPosition === ScrollPosition.end && yOffset > 0))) {
-          this.scrollPosition = ScrollPosition.center;
-        }
-      })
-      .onScrollEdge((side: Edge) => {
-        if (side === Edge.Top) {
-          this.scrollPosition = ScrollPosition.start;
-        } else if (side === Edge.Bottom) {
-          this.scrollPosition = ScrollPosition.end;
-        }
-      })
-      .onScrollFrameBegin(offset => {
-        if (this.scrollPosition === ScrollPosition.end) {
-          return { offsetRemain: 0 };
-        } else {
-          return { offsetRemain: offset };
-        }
-      })
     }
+    .edgeEffect(EdgeEffect.Spring)
+    .scrollBar(BarState.Off)
+    .onScrollIndex((start: number) => {
+      // 第 0 项是常用区，分区索引从第 1 项开始
+      if (this.searchText.trim() === '') {
+        this.currentListIndex = Math.max(0, start - 1)
+        this.scrollerForTitle.scrollToIndex(this.currentListIndex);
+      }
+    })
     .width('100%')
     .height('100%')
     .margin({ top: 8 })
     .padding({ left: '12vp', right: '12vp' })
+    .contentEndOffset(90)
+    .clip(false) // 不裁剪越界内容，使上滑时列表穿到标题栏下方
+    .cachedCount(3, true) // 缓存移出屏幕的列表项，穿透到标题栏下方时不消失
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 
@@ -1334,6 +1321,8 @@ struct Index {
     .scrollBar(BarState.Auto)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .contentEndOffset(80)
+    .clip(false) // 不裁剪越界内容，使上滑时列表穿到标题栏下方
+    .cachedCount(3, true) // 缓存移出屏幕的列表项，穿透到标题栏下方时不消失
   }
 
   settingAction(cellID: number) {
@@ -1433,7 +1422,7 @@ struct Index {
           .autoResize(true)
           .opacity(BackgroundImage.effectiveBrightness)
 
-      Navigation(this.pageInfo) {
+      HdsNavigation(this.pageInfo) {
         HdsTabs({ controller: this.tabsController }) {
           /**
            * Tab: 首页
@@ -1445,6 +1434,7 @@ struct Index {
           .backgroundColor(BackgroundImage.showImage ? undefined : $r('app.color.normal_background'))
           .tabBar(this.tabBuilder($r('app.string.page_start'), 0, $r('app.media.tab0_selected'), $r('app.media.tab0_unselected')))
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+          .clip(false) // 放行列表越界绘制，使其能穿到外层标题栏下方
 
           /**
            * Tab: 功能
@@ -1456,6 +1446,7 @@ struct Index {
           .backgroundColor(BackgroundImage.showImage ? undefined : $r('app.color.normal_background'))
           .tabBar(this.tabBuilder($r('app.string.page_function'), 1, $r('app.media.tab1_selected'), $r('app.media.tab1_unselected')))
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+          .clip(false) // 放行列表越界绘制，使其能穿到外层标题栏下方
 
           /**
            * Tab: 设置
@@ -1468,13 +1459,18 @@ struct Index {
           .tabBar(this.tabBuilder($r('app.string.page_settings'), 2, $r('app.media.tab2_selected'),
             $r('app.media.tab2_unselected')))
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+          .clip(false) // 放行列表越界绘制，使其能穿到外层标题栏下方
 
         }
         .vertical(false)
         .barPosition(BarPosition.End)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+        .clip(false) // 放行各页的越界绘制，使其能穿到外层标题栏下方
         .onAnimationStart((_index: number, targetIndex: number) => {
           this.currentIndex = targetIndex;
+          if (targetIndex !== 1) {
+            this.exitFunctionSearch();
+          }
         })
         .barOverlap(true)
         .barFloatingStyle({
@@ -1487,9 +1483,39 @@ struct Index {
       }
       .enableDragBar(true)
       .navBarWidth('360vp')
-      .navBarWidthRange(['336vp', '50%'])
-      .hideTitleBar(true)
+      .navBarWidthRange({ minWidth: '336vp', maxWidth: '50%' })
+      .hideBackButton(true)
       .hideToolBar(true)
+      .titleMode(HdsNavigationTitleMode.MINI)
+      .titleBar({
+        enableComponentSafeArea: true,
+        content: {
+          title: { mainTitle: this.tabTitle() },
+          menu: this.currentIndex === 1 ? {
+            value: [{
+              content: {
+                icon: this.functionSearchMode ? $r('sys.symbol.xmark') : $r('sys.symbol.magnifyingglass'),
+                action: (): void => this.toggleFunctionSearch()
+              }
+            }]
+          } : undefined,
+          bottomBuilder: this.currentIndex === 1 ? {
+            builder: (): void => this.functionTitleArea(),
+            height: '59vp'
+          } : undefined
+        },
+        style: {
+          scrollEffectOpts: {
+            enableScrollEffect: false,
+            scrollEffectType: ScrollEffectType.GRADIENT_BLUR
+          },
+          systemMaterialEffect: {
+            materialType: hdsMaterial.MaterialType.ADAPTIVE,
+            materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
+          }
+        }
+      })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP])
       .mode(this.adaptSplit)
       .onNavigationModeChange((mode: NavigationMode) => {
         this.isSplit = mode;
