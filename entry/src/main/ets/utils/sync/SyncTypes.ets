@@ -22,6 +22,29 @@ export interface SyncContext {
   isCancelled(): boolean;
 }
 
+/** 单个数据源最近一次执行结果，持久化在 syncStatus.json，供设置页展示 */
+export interface SourceStatus {
+  lastAttemptAt: number;
+  lastSuccessAt: number;
+  state: SyncState;
+  changed: number;
+  /** 仅用于设置页展示，不含账号密码/TGC */
+  message: string;
+}
+
+/** ArkTS 不允许对象字面量对应 Record，这里用显式接口承载四个来源 */
+export interface SourceStatusMap {
+  schedule: SourceStatus;
+  exam: SourceStatus;
+  library: SourceStatus;
+  secondClass: SourceStatus;
+}
+
+export interface SyncStatusSnapshot {
+  lastRunAt: number;
+  sources: SourceStatusMap;
+}
+
 export type FallbackKind = 'login' | 'source';
 
 export interface FallbackRequest {

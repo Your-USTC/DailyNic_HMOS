@@ -21,6 +21,10 @@ export const AUTO_SYNC_ENABLED_KEY = 'autoSyncEnabled';
 export const AUTO_SYNC_SCHEDULE_KEY = 'autoSyncSchedule';
 /** 自动更新课表的目标学期（semesterAttribute.createTime）；0 表示未指定 */
 export const AUTO_SYNC_SEMESTER_KEY = 'autoSyncSemesterCreateTime';
+/** 课表与考试的更新间隔（毫秒），只接受预设值 1/3/7 天 */
+export const AUTO_SYNC_INTERVAL_ACADEMIC_KEY = 'autoSyncIntervalAcademicMs';
+/** 图书借阅与第二课堂的更新间隔（毫秒），只接受预设值 6 小时/1/2 天 */
+export const AUTO_SYNC_INTERVAL_LIBRARY_KEY = 'autoSyncIntervalLibraryMs';
 export const AUTO_SYNC_EXAM_KEY = 'autoSyncExam';
 export const AUTO_SYNC_LIBRARY_KEY = 'autoSyncLibrary';
 export const AUTO_SYNC_SECOND_CLASS_KEY = 'autoSyncSecondClass';
