@@ -52,6 +52,8 @@ function secondClassTimeText(timestamp: number): string {
   return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${hh}:${mm}`;
 }
 
+const SECOND_CLASS_HOME_MAX = 3;
+
 function secondClassCountdown(start: number, now: number): string {
   const diff = start - now;
   if (diff <= 0) {
@@ -180,9 +182,7 @@ struct Index {
   @State showSecondClass: boolean = UnifiedPreferences.getBoolSync(SHOW_SECOND_CLASS_KEY, false);
   @State secondClassRemindEnabled: boolean = UnifiedPreferences.getBoolSync(SECOND_CLASS_REMIND_KEY, false);
   @State secondClassHitCount: number = 0;
-  @State secondClassNextTitle: string = '';
-  @State secondClassNextStart: number = 0;
-  @State secondClassNextLocation: string = '';
+  @State secondClassItems: SecondClassActivity[] = [];
   @State notifications: IndexNotice[] = [];
   @State notificationCount: number = 0;
   @State showNotifications: boolean = false;
@@ -261,17 +261,14 @@ struct Index {
     this.secondClassRemindEnabled = UnifiedPreferences.getBoolSync(SECOND_CLASS_REMIND_KEY, false);
     const snapshot = SecondClassStorage.getSnapshot();
     const now = Date.now();
-    let next: SecondClassActivity | null = null;
-    for (let i = 0; i < snapshot.activities.length; i++) {
+    const items: SecondClassActivity[] = [];
+    for (let i = 0; i < snapshot.activities.length && items.length < SECOND_CLASS_HOME_MAX; i++) {
       const activity = snapshot.activities[i];
       if (activity.applied && activity.endTime > now) {
-        next = activity;
-        break;
+        items.push(activity);
       }
     }
-    this.secondClassNextTitle = next === null ? '暂无未结束的已报名活动' : next.title;
-    this.secondClassNextStart = next === null ? 0 : next.startTime;
-    this.secondClassNextLocation = next === null ? '' : next.location;
+    this.secondClassItems = items;
     this.secondClassHitCount = this.secondClassRemindEnabled ?
       SecondClassReminder.evaluate(snapshot, now).unacknowledged : 0;
     this.refreshNotifications();
@@ -1261,26 +1258,44 @@ struct Index {
               Divider();
 
               Column({ space: 6 }) {
-                Text(this.secondClassNextTitle)
-                  .fontSize(15)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor($r('app.color.normal_text'))
-                  .width('100%')
-                  .maxLines(2)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-                if (this.secondClassNextStart > 0) {
-                  Text(secondClassCountdown(this.secondClassNextStart, this.currentTime.getTime()))
-                    .fontSize(13)
-                    .fontColor($r('app.color.green'))
+                if (this.secondClassItems.length === 0) {
+                  Text('暂无未结束的已报名活动')
+                    .fontSize(15)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor($r('app.color.normal_text'))
                     .width('100%')
+                } else {
+                  ForEach(this.secondClassItems, (item: SecondClassActivity, index: number) => {
+                    Column({ space: 6 }) {
+                      Text(item.title)
+                        .fontSize(15)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor($r('app.color.normal_text'))
+                        .width('100%')
+                        .maxLines(2)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-                  Text(`${secondClassTimeText(this.secondClassNextStart)} ${this.secondClassNextLocation}`)
-                    .fontSize(13)
-                    .fontColor($r('app.color.transparent_text'))
+                      if (item.startTime > 0) {
+                        Text(secondClassCountdown(item.startTime, this.currentTime.getTime()))
+                          .fontSize(13)
+                          .fontColor($r('app.color.green'))
+                          .width('100%')
+
+                        Text(`${secondClassTimeText(item.startTime)} ${item.location}`)
+                          .fontSize(13)
+                          .fontColor($r('app.color.transparent_text'))
+                          .width('100%')
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      }
+                    }
                     .width('100%')
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .alignItems(HorizontalAlign.Start)
+
+                    if (index < this.secondClassItems.length - 1) {
+                      Divider().margin({ top: 2, bottom: 2 });
+                    }
+                  }, (item: SecondClassActivity) => item.id)
                 }
               }
               .width('100%')
@@ -1648,7 +1663,7 @@ struct Index {
           menu: this.currentIndex === 0 ? {
             value: [{
               content: {
-                icon: $r('sys.symbol.bell'),
+                icon: $r('app.media.bell'),
                 action: (): void => this.openNotifications()
               },
               badge: {

@@ -357,6 +357,11 @@ struct SecondClassPage {
 
   menuItems: Array<NavigationMenuItem> = [
     {
+      value: '提醒规则',
+      icon: $r('app.media.bell'),
+      action: () => this.pathStack.pushPath({ name: 'SecondClassRulePage' })
+    },
+    {
       value: '打开青春科大',
       icon: $r('app.media.route_plan'),
       action: () => this.pathStack.pushPath({ name: "Webview", param: { title: '青春科大', url: YOUNG_URL } as SimpleLink })
