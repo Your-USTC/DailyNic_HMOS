@@ -57,7 +57,7 @@ struct About {
                 })
                 .bindContentCover(this.isShowEggImage, this.EggImage(), ModalTransition.DEFAULT)
 
-              Text($r('app.string.welcome_to_your_ustc'))
+              Text($r('app.string.welcome_to_app'))
                 .fontSize(22)
                 .fontColor($r('app.color.normal_text'))
                 .fontWeight(FontWeight.Bold)

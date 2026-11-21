@@ -2,7 +2,7 @@ import BackgroundImage, { presetColor } from '../utils/BgImageManager';
 import MessageDialog from '../view/MessageDialog';
 import {
   TodoItem, TodoType, SubmitChannel, IndexedTodoItem, getItems,
-  addItem, updateItem, removeItem, filterItems, getEffectiveTime,
+  addItem, updateItem, removeItem, filterItems, getEffectiveTime, todoTimeDescription,
   importImage, DEFAULT_PRIORITY, MAX_PRIORITY
 } from '../utils/TodoStorage';
 import ScheduleManager from '../utils/Classes/ScheduleManager';
@@ -199,12 +199,6 @@ struct TodoPage {
 
   pad2(value: number): string {
     return value.toString().padStart(2, '0');
-  }
-
-  /** 毫秒时间戳 → 'M-d HH:mm' */
-  formatTime(ts: number): string {
-    const d = new Date(ts);
-    return `${d.getMonth() + 1}-${d.getDate()} ${this.pad2(d.getHours())}:${this.pad2(d.getMinutes())}`;
   }
 
   /** 'yyyy-MM-dd' + 时分 → 毫秒时间戳 */
@@ -549,21 +543,6 @@ struct TodoPage {
     return $r('app.color.green');
   }
 
-  /** 条目的时间描述文本 */
-  timeDescription(item: TodoItem): string {
-    if (item.type === TodoType.Assignment) {
-      return item.ddl !== undefined ? `截止时间 ${this.formatTime(item.ddl)}` : '';
-    }
-    const parts: string[] = [];
-    if (item.beginTime !== undefined) {
-      parts.push(`始 ${this.formatTime(item.beginTime)}`);
-    }
-    if (item.endTime !== undefined) {
-      parts.push(`止 ${this.formatTime(item.endTime)}`);
-    }
-    return parts.join('  ');
-  }
-
   /** 课程筛选下拉的选项（首项为“全部课程”） */
   filterSelectOptions(): SelectOption[] {
     const options: SelectOption[] = [{ value: '全部课程' } as SelectOption];
@@ -665,8 +644,8 @@ struct TodoPage {
             }
           }
 
-          if (this.timeDescription(indexed.item) !== '') {
-            Text(this.timeDescription(indexed.item))
+          if (todoTimeDescription(indexed.item, '截止时间') !== '') {
+            Text(todoTimeDescription(indexed.item, '截止时间'))
               .fontSize(12)
               .fontColor(!indexed.item.done && getEffectiveTime(indexed.item) <= Date.now() ?
                 $r('app.color.red') : $r('app.color.normal_text'))

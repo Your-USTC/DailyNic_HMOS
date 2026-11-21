@@ -3,7 +3,7 @@ import { common } from '@kit.AbilityKit'
 import { LengthUnit } from '@kit.ArkUI'
 
 import * as ScheduleSources from '../constants/ScheduleSources'
-import SettingsData from '../constants/SettingsSources'
+import SettingsData, { SettingId, toggleConfigOf } from '../constants/SettingsSources'
 
 import { CheckInTools } from '../utils/CheckIn'
 import { examAttribute } from '../utils/ExamStorage';
@@ -14,7 +14,7 @@ import * as tools from '../utils/tools'
 import UnifiedPreferences, { AUTO_SYNC_ENABLED_KEY, millisecondsPerWeek } from '../utils/UnifyPreference'
 import AutoSyncManager, { AUTO_SYNC_UPDATED_EVENT } from '../utils/sync/AutoSyncManager'
 import WriteCalendar from '../utils/WriteCalendar'
-import { TodoItem, TodoType, IndexedTodoItem, filterItems, getEffectiveTime } from '../utils/TodoStorage'
+import { TodoItem, TodoType, IndexedTodoItem, filterItems, getEffectiveTime, todoTimeDescription } from '../utils/TodoStorage'
 
 import BackgroundImage, { presetColor } from '../utils/BgImageManager'
 import { GridComponent, MostRecentComponent } from '../view/GridComponent'
@@ -27,7 +27,8 @@ import { WantAbility } from '../utils/WantAbility'
 import { currentAppVersion, initHostContext, deviceType, hostContext } from '../constants/BasicConstants'
 import { hdsMaterial, HdsTabs, HdsTabsController } from '@kit.UIDesignKit'
 import accountInfoProvider from '../utils/Encryption'
-import { LinkSet, LINK, SimpleLink, MultiLink } from '../constants/Links'
+import { LinkSet, LINK, MultiLink } from '../constants/Links'
+import { pushIndexPage, pushNewUrl } from '../utils/PageRouter'
 import { SearchResultItem, doSearch, SearchResultComponent } from '../view/FunctionSearch'
 // import { SplitPlaceholder } from '../view/SplitPlaceholder'
 
@@ -333,42 +334,30 @@ struct Index {
           .width('12vp')
           .height('12vp')
           .draggable(false)
-      } else if (item.id === 1) {
+      } else if (item.id === SettingId.ShowCheckIn) {
         Toggle({ type: ToggleType.Switch, isOn: $$this.showCheckIn })
           .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
-          .onChange((value: boolean) => {
-            UnifiedPreferences.putSync('showCheckIn', value);
-          });
-      } else if (item.id === 2) {
+          .onChange((value: boolean) => this.saveToggle(SettingId.ShowCheckIn, value));
+      } else if (item.id === SettingId.ShowRecentCourse) {
         Toggle({ type: ToggleType.Switch, isOn: $$this.showRecentCourse })
           .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
-          .onChange((value: boolean) => {
-            UnifiedPreferences.putSync('showRecentCourse', value);
-          });
-      } else if (item.id === 3){
+          .onChange((value: boolean) => this.saveToggle(SettingId.ShowRecentCourse, value));
+      } else if (item.id === SettingId.ShowExamDetail) {
         Toggle({ type: ToggleType.Switch, isOn: $$this.showExamDetail })
           .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
-          .onChange((value: boolean) => {
-            UnifiedPreferences.putSync('showExamDetail', value);
-          });
-      } else if (item.id === 16) {
+          .onChange((value: boolean) => this.saveToggle(SettingId.ShowExamDetail, value));
+      } else if (item.id === SettingId.ShowTodo) {
         Toggle({ type: ToggleType.Switch, isOn: $$this.showTodo })
           .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
-          .onChange((value: boolean) => {
-            UnifiedPreferences.putSync('showTodo', value);
-          });
-      } else if (item.id === 6) {
+          .onChange((value: boolean) => this.saveToggle(SettingId.ShowTodo, value));
+      } else if (item.id === SettingId.WebAutoDarkMode) {
         Toggle({ type: ToggleType.Switch, isOn: $$this.webAutoDarkMode })
           .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
-          .onChange((value: boolean) => {
-            UnifiedPreferences.putSync('webAutoDarkMode', value);
-          });
-      } else { // item.id === 8
+          .onChange((value: boolean) => this.saveToggle(SettingId.WebAutoDarkMode, value));
+      } else if (item.id === SettingId.WebBackPress) {
         Toggle({ type: ToggleType.Switch, isOn: $$this.webBackPress })
           .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
-          .onChange((value: boolean) => {
-            UnifiedPreferences.putSync('webBackPress', value);
-          });
+          .onChange((value: boolean) => this.saveToggle(SettingId.WebBackPress, value));
       }
     }
     .justifyContent(FlexAlign.SpaceBetween)
@@ -377,6 +366,13 @@ struct Index {
       left: '8vp',
       right: '22vp'
     })
+  }
+
+  private saveToggle(id: SettingId, value: boolean) {
+    const config = toggleConfigOf(id);
+    if (config !== undefined) {
+      UnifiedPreferences.putSync(config.prefKey, value);
+    }
   }
 
   /*
@@ -426,28 +422,6 @@ struct Index {
     list.sort((a: IndexedTodoItem, b: IndexedTodoItem): number =>
       getEffectiveTime(a.item) - getEffectiveTime(b.item));
     this.todoList = list;
-  }
-
-  /** 毫秒时间戳 → 'M-d HH:mm'（与待办卡片保持一致） */
-  private todoFormatTime(ts: number): string {
-    const d = new Date(ts);
-    const pad = (n: number): string => (n < 10 ? '0' + n : '' + n);
-    return `${d.getMonth() + 1}-${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  }
-
-  /** 条目的时间描述文本，无时间时返回空串（与待办卡片保持一致） */
-  todoTimeDescription(item: TodoItem): string {
-    if (item.type === TodoType.Assignment) {
-      return item.ddl !== undefined ? `DDL ${this.todoFormatTime(item.ddl)}` : '';
-    }
-    const parts: string[] = [];
-    if (item.beginTime !== undefined) {
-      parts.push(`始 ${this.todoFormatTime(item.beginTime)}`);
-    }
-    if (item.endTime !== undefined) {
-      parts.push(`止 ${this.todoFormatTime(item.endTime)}`);
-    }
-    return parts.join('  ');
   }
 
   showMessage(message: string | ResourceStr, duration?: number) {
@@ -561,12 +535,7 @@ struct Index {
                 normal: { .backgroundColor(Color.Transparent) },
                 clicked: { .backgroundColor($r('app.color.press_background')) }
               })
-              .onClick(() => {
-                if (this.pageInfo.popToName('CheckinCollection') === -1) {
-                  this.pageInfo.clear();
-                  this.pageInfo.pushPath({ name: 'CheckinCollection' });
-                }
-              })
+              .onClick(() => pushIndexPage(this.pageInfo, 'CheckinCollection'))
 
               Row() {
                 Text(this.checkInContent)
@@ -621,11 +590,8 @@ struct Index {
         CardContainer() {
           Column() {
             this.cardHeader($r('app.string.local_schedule'), (): void => {
-              if (this.pageInfo.popToName('Schedule') === -1) {
-                this.pageInfo.clear();
-                this.pageInfo.pushPath({ name: 'Schedule',
-                  param: UnifiedPreferences.getNumberSync('GridHeight', px2vp(this.windowRect.height) - 75) });
-              }
+              pushIndexPage(this.pageInfo, 'Schedule',
+                UnifiedPreferences.getNumberSync('GridHeight', px2vp(this.windowRect.height) - 75));
             })
 
             if (this.showRecentCourse) {
@@ -795,10 +761,7 @@ struct Index {
         CardContainer() {
           Column() {
             this.cardHeader($r('app.string.exam_detail'), (): void => {
-              if (this.pageInfo.popToName('ExamDetail') === -1) {
-                this.pageInfo.clear();
-                this.pageInfo.pushPath({ name: 'ExamDetail' });
-              }
+              pushIndexPage(this.pageInfo, 'ExamDetail');
             })
 
             if (this.showExamDetail) {
@@ -877,10 +840,7 @@ struct Index {
         CardContainer() {
           Column() {
             this.cardHeader($r('app.string.todo_card_title'), (): void => {
-              if (this.pageInfo.popToName('Todo') === -1) {
-                this.pageInfo.clear();
-                this.pageInfo.pushPath({ name: 'Todo' });
-              }
+              pushIndexPage(this.pageInfo, 'Todo');
             }, (): void => this.refreshTodo(), this.showTodo)
 
             if (this.showTodo) {
@@ -909,8 +869,8 @@ struct Index {
                     .width('100%')
                     .alignItems(VerticalAlign.Top)
 
-                    if (this.todoTimeDescription(entry.item) !== '') {
-                      Text(this.todoTimeDescription(entry.item))
+                    if (todoTimeDescription(entry.item, 'DDL') !== '') {
+                      Text(todoTimeDescription(entry.item, 'DDL'))
                         .fontSize(13)
                         .fontColor(getEffectiveTime(entry.item) < this.currentTime.getTime()
                           ? $r('app.color.red') : $r('app.color.transparent_text'))
@@ -1069,52 +1029,61 @@ struct Index {
   @State avatar: ResourceStr | undefined = undefined;
   @Builder pageSettings() {
     List({ space: 12 }) {
-      ListItem() {
-        // new ItemData(0, $r('app.string.set_account_info'), $r('app.media.key_horizontal'))
-        Row({ space: 6 }) {
-          Image(this.avatar)
-            .width(60)
-            .height(60)
-            .borderRadius(30)
-            .autoResize(true)
-            .onClick(() => BackgroundImage.pickAvatar().then(() => {
-              this.avatar = BackgroundImage.avatar;
-            }))
-          Text(this.displayUsername || $r('app.string.welcome_to_your_ustc'))
-            .fontSize(18)
-            .fontWeight(FontWeight.Bold)
-            .layoutWeight(1)
-            .wordBreak(WordBreak.BREAK_ALL)
-          Button({ buttonStyle: ButtonStyleMode.NORMAL, type: ButtonType.Circle }) {
-            Image($r('app.media.key_horizontal'))
-              .height(20)
-              .width(20)
-          }
-          .width(36)
-          .height(36)
-          .onClick(() => this.dialogController.open())
+      ListItemGroup() {
+        ListItem() {
+          // new ItemData(0, $r('app.string.set_account_info'), $r('app.media.key_horizontal'))
+          Row({ space: 6 }) {
+            Image(this.avatar)
+              .width(60)
+              .height(60)
+              .borderRadius(30)
+              .autoResize(true)
+              .onClick(() => BackgroundImage.pickAvatar().then(() => {
+                this.avatar = BackgroundImage.avatar;
+              }))
+            Text(this.displayUsername || $r('app.string.welcome_to_app'))
+              .fontSize(18)
+              .fontWeight(FontWeight.Bold)
+              .layoutWeight(1)
+              .wordBreak(WordBreak.BREAK_ALL)
 
-          Button({ buttonStyle: ButtonStyleMode.NORMAL, type: ButtonType.Circle }) {
-            Image($r('app.media.person'))
-              .height(20)
-              .width(20)
+            Button({ buttonStyle: ButtonStyleMode.NORMAL, type: ButtonType.Circle }) {
+              Image($r('app.media.person'))
+                .height(20)
+                .width(20)
+            }
+            .width(36)
+            .height(36)
+            .onClick(() => {
+              pushNewUrl($r('app.string.GeRenZhongXin'),
+                'https://id.ustc.edu.cn/gate/cas-success/personal-center-home-page', this.pageInfo);
+            })
           }
-          .width(36)
-          .height(36)
-          .onClick(() => {
-            this.pageInfo.clear();
-            this.pageInfo.pushPath({ name: "Webview", param: {
-              title: $r('app.string.GeRenZhongXin'),
-              url: 'https://id.ustc.edu.cn/gate/cas-success/personal-center-home-page' } as SimpleLink });
-          })
+          .width('100%')
+          .padding(12)
         }
-        .width('100%')
-        .padding(12)
+
+        ListItem() {
+          this.settingCell(new ItemData(SettingId.OAuthAccount, $r('app.string.set_account_info'), $r('app.media.key_horizontal')))
+        }
+        .height('48vp')
+        .stateStyles({
+          normal: { .backgroundColor(Color.Transparent) },
+          clicked: { .backgroundColor($r('app.color.press_background')) }
+        })
+        .onClick(() => this.dialogController.open())
       }
       .width('100%')
+      .divider({
+        strokeWidth: '0.6vp',
+        color: $r('sys.color.comp_divider'),
+        startMargin: '12vp',
+        endMargin: '12vp'
+      })
       .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
       .backgroundBlurStyle(BackgroundImage.blurLevel)
       .borderRadius(20)
+      .clip(true)
 
       ForEach(SettingsData.getSettingListData(), (item: ItemData[], _index: number) => {
         ListItemGroup() {
@@ -1161,34 +1130,24 @@ struct Index {
   }
 
   settingAction(cellID: number) {
-    switch (cellID) { // 根据 cell.id 区分设置项
-      case 1:
-      case 2:
-      case 3:
+    switch (cellID) {
+      case SettingId.ShowCheckIn:
+      case SettingId.ShowRecentCourse:
+      case SettingId.ShowExamDetail:
+      case SettingId.WebAutoDarkMode:
+      case SettingId.WebBackPress:
+      case SettingId.ShowTodo:
         break;
 
-      case 4:
-        if (this.pageInfo.popToName('ThemeSetting') === -1) {
-          this.pageInfo.clear();
-          this.pageInfo.pushPath({ name: 'ThemeSetting', param: [this.windowRect.width, this.windowRect.height] });
-        }
+      case SettingId.ThemeSetting:
+        pushIndexPage(this.pageInfo, 'ThemeSetting', [this.windowRect.width, this.windowRect.height]);
         break;
 
-      case 5:
-        if (this.pageInfo.popToName('AddCard') === -1) {
-          this.pageInfo.clear();
-          this.pageInfo.pushPath({ name: 'AddCard' });
-        }
+      case SettingId.AddDesktopForm:
+        pushIndexPage(this.pageInfo, 'AddCard');
         break;
 
-      case 6:
-      case 7:
-        break;
-
-      case 16:
-        break;
-
-      case 8:
+      case SettingId.DefaultUA:
         this.getUIContext().showTextPickerDialog({
           range: ['电脑端', '手机端', '平板端'],
           selected: UnifiedPreferences.getNumberSync('UAMode', deviceType === 'phone' ? 1 : (deviceType === 'tablet' ? 2 : 0)),
@@ -1203,48 +1162,37 @@ struct Index {
         });
         break;
 
-      case 9:
+      case SettingId.ClearCalendar:
         if (WriteCalendar.askForCalendar(1)) {
           WriteCalendar.deleteCalendar();
         }
         break;
 
-      case 10:
+      case SettingId.AddClassNotification:
         if (WriteCalendar.askForCalendar(2)) {
           WriteCalendar.setClassCalendar();
         }
         break;
 
-      case 11:
+      case SettingId.AddExamNotification:
         if (WriteCalendar.askForCalendar(3)) {
           WriteCalendar.setExamCalendar();
         }
         break;
 
-      case 12:
-        if (this.pageInfo.popToName('CleanStorage') === -1) {
-          this.pageInfo.clear();
-          this.pageInfo.pushPath({ name: 'CleanStorage' });
-        }
+      case SettingId.StorageStat:
+        pushIndexPage(this.pageInfo, 'CleanStorage');
         break;
 
-      case 13:
-        // 帮助
-        if (this.pageInfo.popToName('Help') === -1) {
-          this.pageInfo.clear();
-          this.pageInfo.pushPath({ name: 'Help' });
-        }
+      case SettingId.Help:
+        pushIndexPage(this.pageInfo, 'Help');
         break;
 
-      case 14:
-        // 关于
-        if (this.pageInfo.popToName('About') === -1) {
-          this.pageInfo.clear();
-          this.pageInfo.pushPath({ name: 'About' });
-        }
+      case SettingId.About:
+        pushIndexPage(this.pageInfo, 'About');
         break;
 
-      case 15: // 退出
+      case SettingId.ExitApp:
         WantAbility.quit(hostContext());
 
       default:
