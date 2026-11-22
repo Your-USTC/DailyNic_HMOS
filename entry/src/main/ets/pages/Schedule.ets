@@ -726,12 +726,12 @@ struct Schedule {
                   if (idx < 0) {
                     return;
                   }
-                  const currentTime: Date = new Date();
-                  const currentTimestamp: number = currentTime.getTime();
+                  const currentTimestamp: number = Date.now();
+                  const sourceBeginTime: number = this.semesters[idx].beginTime;
                   if (idx === this.displayTerm)
-                    ScheduleManager.newSemester(this.displayName + '_副本', '从「' + this.displayName + '」复制', currentTime.setHours(0, 0, 0, 0) - 86400000 * currentTime.getDay(), currentTimestamp, undefined, this.thisWeekSchedule);
+                    ScheduleManager.newSemester(this.displayName + '_副本', '从「' + this.displayName + '」复制', sourceBeginTime, currentTimestamp, undefined, this.thisWeekSchedule);
                   else
-                    ScheduleManager.newSemester(this.semesters[idx].name + '_副本', '从「' + this.semesters[idx].name + '」复制', currentTime.setHours(0, 0, 0, 0) - 86400000 * currentTime.getDay(), currentTimestamp, undefined, ScheduleStorage.getCourses(this.semesters[idx].createTime));
+                    ScheduleManager.newSemester(this.semesters[idx].name + '_副本', '从「' + this.semesters[idx].name + '」复制', sourceBeginTime, currentTimestamp, undefined, ScheduleStorage.getCourses(this.semesters[idx].createTime));
                   ScheduleManager.switchTempSemester(ScheduleManager.semesters.length - 1);
                   this.initSchedule();
                   this.refreshGrid();

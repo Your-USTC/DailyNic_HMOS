@@ -1,5 +1,6 @@
 import UnifiedPreferences, {
-  AUTO_SYNC_INTERVAL_ACADEMIC_KEY, AUTO_SYNC_INTERVAL_LIBRARY_KEY
+  AUTO_SYNC_INTERVAL_EXAM_KEY, AUTO_SYNC_INTERVAL_LIBRARY_KEY,
+  AUTO_SYNC_INTERVAL_SCHEDULE_KEY, AUTO_SYNC_INTERVAL_SECOND_CLASS_KEY
 } from '../UnifyPreference';
 import { SyncSourceId } from './SyncTypes';
 
@@ -33,7 +34,16 @@ function isAcademic(id: SyncSourceId): boolean {
 }
 
 export function intervalKeyFor(id: SyncSourceId): string {
-  return isAcademic(id) ? AUTO_SYNC_INTERVAL_ACADEMIC_KEY : AUTO_SYNC_INTERVAL_LIBRARY_KEY;
+  switch (id) {
+    case 'schedule':
+      return AUTO_SYNC_INTERVAL_SCHEDULE_KEY;
+    case 'exam':
+      return AUTO_SYNC_INTERVAL_EXAM_KEY;
+    case 'library':
+      return AUTO_SYNC_INTERVAL_LIBRARY_KEY;
+    default:
+      return AUTO_SYNC_INTERVAL_SECOND_CLASS_KEY;
+  }
 }
 
 export function intervalOptionsFor(id: SyncSourceId): SyncIntervalOption[] {
