@@ -54,12 +54,12 @@ export class SettingsData {
   getSettingListData(): Array<Array<ItemData>> {
     let settingListData: ItemData[][] = [
       [
+        new ItemData(SettingId.ThemeSetting, $r('app.string.theme_setting'), $r('app.media.penshape')),
         new ItemData(SettingId.ShowCheckIn, $r('app.string.show_check_in'), $r('app.media.star'), $r('app.string.setting_toggle')),
         new ItemData(SettingId.ShowRecentCourse, $r('app.string.show_schedule_on_start_page'), $r('app.media.list_square_bill'), $r("app.string.setting_toggle")),
         new ItemData(SettingId.ShowExamDetail, $r('app.string.show_exam_info_on_start_page'), $r('app.media.doc_plaintext_and_pencil'), $r("app.string.setting_toggle")),
         new ItemData(SettingId.ShowTodo, $r('app.string.show_todo_on_start_page'), $r('app.media.checkmark_clipboard'), $r("app.string.setting_toggle")),
-        new ItemData(SettingId.ShowSecondClass, $r('app.string.show_second_class_on_start_page'), $r('app.media.route_plan'), $r("app.string.setting_toggle")),
-        new ItemData(SettingId.ThemeSetting, $r('app.string.theme_setting'), $r('app.media.penshape'))
+        new ItemData(SettingId.ShowSecondClass, $r('app.string.show_second_class_on_start_page'), $r('app.media.route_plan'), $r("app.string.setting_toggle"))
       ],
       [
         new ItemData(SettingId.AddDesktopForm, $r('app.string.add_desktop_form'), $r('app.media.heart_square_stack_fill')),

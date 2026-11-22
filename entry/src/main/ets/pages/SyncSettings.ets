@@ -37,8 +37,10 @@ struct SyncSettings {
   @State remindRuleLabel: string = '不筛选';
   @State allowFallback: boolean = true;
   @State semesterLabel: string = '未设置';
-  @State academicIntervalLabel: string = '1 天';
+  @State scheduleIntervalLabel: string = '1 天';
+  @State examIntervalLabel: string = '1 天';
   @State libraryIntervalLabel: string = '6 小时';
+  @State secondClassIntervalLabel: string = '6 小时';
   @State running: boolean = false;
   @State lastRunAt: number = 0;
   @State tgcSavedAt: number = 0;
@@ -98,8 +100,10 @@ struct SyncSettings {
   }
 
   private refreshIntervalLabels(): void {
-    this.academicIntervalLabel = intervalLabelFor('schedule');
+    this.scheduleIntervalLabel = intervalLabelFor('schedule');
+    this.examIntervalLabel = intervalLabelFor('exam');
     this.libraryIntervalLabel = intervalLabelFor('library');
+    this.secondClassIntervalLabel = intervalLabelFor('secondClass');
   }
 
   private refreshRemindRuleLabel(): void {
@@ -427,8 +431,8 @@ struct SyncSettings {
               .padding({ left: 16, right: 16, top: 12, bottom: 4 })
 
             SyncSelectRow({
-              title: '课表 / 考试',
-              value: this.academicIntervalLabel,
+              title: '课表',
+              value: this.scheduleIntervalLabel,
               desc: '',
               onTap: () => this.pickInterval('schedule')
             })
@@ -438,10 +442,32 @@ struct SyncSettings {
               .margin({ left: 16, right: 16 })
 
             SyncSelectRow({
-              title: '图书借阅 / 第二课堂',
+              title: '考试',
+              value: this.examIntervalLabel,
+              desc: '',
+              onTap: () => this.pickInterval('exam')
+            })
+            Divider()
+              .strokeWidth('0.6vp')
+              .color($r('sys.color.comp_divider'))
+              .margin({ left: 16, right: 16 })
+
+            SyncSelectRow({
+              title: '图书借阅',
               value: this.libraryIntervalLabel,
               desc: '',
               onTap: () => this.pickInterval('library')
+            })
+            Divider()
+              .strokeWidth('0.6vp')
+              .color($r('sys.color.comp_divider'))
+              .margin({ left: 16, right: 16 })
+
+            SyncSelectRow({
+              title: '第二课堂',
+              value: this.secondClassIntervalLabel,
+              desc: '',
+              onTap: () => this.pickInterval('secondClass')
             })
           }
           .width('100%')

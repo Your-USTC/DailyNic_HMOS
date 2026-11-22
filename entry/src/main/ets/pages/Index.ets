@@ -137,7 +137,9 @@ struct Index {
    */
   private greeting(): string {
     const hour = this.currentTime.getHours();
-    if (hour > 5 && hour < 9) {
+    if (hour < 6) {
+      return '午夜好';
+    } else if (hour < 9) {
       return '早上好';
     } else if (hour < 11) {
       return '上午好';
