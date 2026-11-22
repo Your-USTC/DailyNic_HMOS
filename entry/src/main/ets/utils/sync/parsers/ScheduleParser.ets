@@ -185,7 +185,8 @@ function mapActivity(activity: EamsActivity): classAttribute | null {
     // 教务 1=周一…7=周日，本地 0=周日；与 DOM 路径的 (d+1)%7 不同
     dayOfWeek: weekday % 7,
     location: buildLocation(activity),
-    id: `${lessonCode} [${credits}]`,
+    // id 只保留课程编号；学分为独立字段，与手动导入经 extractCredits 拆分后的格式一致
+    id: lessonCode,
     color: '',
     priority: 5,
     credits: credits
