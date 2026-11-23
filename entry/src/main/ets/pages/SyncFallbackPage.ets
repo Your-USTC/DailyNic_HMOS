@@ -280,6 +280,14 @@ struct SyncFallbackPage {
     })
   }
 
+  private titleText(): string {
+    const request = this.request;
+    if (request !== undefined && request.title !== undefined && request.title !== '') {
+      return request.title;
+    }
+    return request !== undefined && request.kind === 'login' ? '自动更新：完成登录' : '自动更新：获取数据';
+  }
+
   @Builder customTitle() {
     Row({ space: 6 }) {
       Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
@@ -291,7 +299,7 @@ struct SyncFallbackPage {
       .width(40)
       .onClick(() => this.finish(false, undefined, '用户关闭兜底页面'))
 
-      Text(this.request !== undefined && this.request.kind === 'login' ? '自动更新：完成登录' : '自动更新：获取数据')
+      Text(this.titleText())
         .fontSize(20)
         .fontWeight(FontWeight.Bold)
         .layoutWeight(1)

@@ -7,7 +7,9 @@ import {
   IcRoom,
   IcResvRule,
   parseAccountInfo,
+  parseCountData,
   parseMembers,
+  parseRecordList,
   parseReservations,
   parseRooms,
   RESERVE_KIND_SMALL,
@@ -32,6 +34,7 @@ import {
   groupReservations,
   myReservations,
   pickMember,
+  recordFields,
   reservationPhase,
   reservationQueryRange,
   reservationRelation,
@@ -398,10 +401,12 @@ export default function reserveLogicTest() {
     });
 
     it('parsesAccountInfo', 0, () => {
-      const account = parseAccountInfo(JSON.parse('{"accNo":"1234567","cardNo":9001,"trueName":"张三"}'));
+      const account = parseAccountInfo(
+        JSON.parse('{"accNo":"1234567","cardNo":9001,"trueName":"张三","logonName":"PB25151733"}'));
       expect(account.accNo).assertEqual(1234567);
       expect(account.cardNo).assertEqual('9001');
       expect(account.trueName).assertEqual('张三');
+      expect(account.logonName).assertEqual('PB25151733');
       const message = errorMessage(() => parseAccountInfo(JSON.parse('{"trueName":"李四"}')));
       expect(message).assertContain('accNo');
     });
@@ -517,6 +522,28 @@ export default function reserveLogicTest() {
       expect(canCancel(rows[0], 7, 1000)).assertFalse();
       expect(canCancel(rows[0], 7, 1500)).assertFalse();
       expect(canCancel(rows[1], 7, 900)).assertFalse();
+    });
+  });
+
+  describe('reserveProfile', () => {
+    it('parsesCountAndRecordPayloads', 0, () => {
+      expect(parseCountData(3)).assertEqual(3);
+      expect(parseCountData('4')).assertEqual(4);
+      expect(parseCountData('abc')).assertEqual(null);
+      expect(parseCountData(null)).assertEqual(null);
+      expect(parseRecordList(null, '记录').length).assertEqual(0);
+      expect(parseRecordList(JSON.parse('[{"a":1}]'), '记录').length).assertEqual(1);
+      expect(errorMessage(() => parseRecordList(JSON.parse('{}'), '记录'))).assertContain('记录格式异常');
+      expect(errorMessage(() => parseRecordList(JSON.parse('[1]'), '记录'))).assertContain('记录格式异常');
+    });
+
+    it('formatsRecordFieldsWithoutGuessing', 0, () => {
+      const fields = recordFields(JSON.parse('{"creditScore":100,"reason":"逾期","nested":{"a":1}}'));
+      expect(fields.length).assertEqual(3);
+      expect(fields[0].name).assertEqual('creditScore');
+      expect(fields[0].value).assertEqual('100');
+      expect(fields[1].value).assertEqual('逾期');
+      expect(fields[2].value).assertEqual('{"a":1}');
     });
   });
 

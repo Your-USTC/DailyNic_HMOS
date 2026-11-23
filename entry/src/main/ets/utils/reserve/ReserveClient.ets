@@ -2,8 +2,9 @@ import { rcp } from '@kit.RemoteCommunicationKit';
 import { url } from '@kit.ArkTS';
 
 import { CAS_HOST, CasSession, hostOf, SyncError, SyncErrorKind } from '../sync/CasSession';
-import { IcAccount, IcMember, IcReservation, IcRoom, parseAccountInfo, parseMembers, parseReservations,
-  parseRooms, ReserveProtocolError, ResvCancelBody, ResvPayload } from './ReserveTypes';
+import { IcAccount, IcMember, IcProfileStats, IcReservation, IcRoom, parseAccountInfo, parseCountData,
+  parseMembers, parseRecordList, parseReservations, parseRooms, ReserveProtocolError, ResvCancelBody,
+  ResvPayload } from './ReserveTypes';
 import { formatQueryDate, myReservations as filterMyReservations, ReservationQueryRange, reservationQueryRange,
   RESV_MAX_PAGES, RESV_PAGE_GAP_MS, RESV_PAGE_SIZE, shouldStopPaging, assertRoomTimes } from './ReserveLogic';
 
@@ -18,6 +19,11 @@ const IC_NOT_LOGIN = 300;
 const THROTTLE_RETRIES = 3;
 /** 我的预约查询的状态过滤，与网页端一致 */
 const RESV_NEED_STATUS = 8582;
+/** 身份/信用面板三个接口之间的间隔，避免触发站内频控 */
+const PROFILE_GAP_MS = 300;
+
+/** 验证码兜底：返回 true 表示用户已在网页完成登录并回填 Cookie */
+export type ReserveChallengeHandler = () => Promise<boolean>;
 
 /** 业务码非 0 且已排除未登录/频繁：消息原样交给 UI，不改写服务端口径 */
 export class ReserveApiError extends Error {
@@ -131,6 +137,14 @@ function parseReservationList(envelope: IcEnvelope): IcReservation[] {
   }
 }
 
+function parseRecordEnvelope(envelope: IcEnvelope, label: string): Object[] {
+  try {
+    return parseRecordList(envelope.data, label);
+  } catch (error) {
+    throw protocolSyncError(error as Error);
+  }
+}
+
 /** 分页终止用的总数；字段缺失或非数字按未知处理 */
 function totalOf(envelope: IcEnvelope): number | null {
   const count = envelope.count;
@@ -143,11 +157,13 @@ function totalOf(envelope: IcEnvelope): number | null {
  */
 export class ReserveClient {
   private readonly cas: CasSession;
+  private readonly onChallenge: ReserveChallengeHandler | undefined;
   private icReady: boolean = false;
   private account: IcAccount | null = null;
 
-  constructor(cas: CasSession) {
+  constructor(cas: CasSession, onChallenge?: ReserveChallengeHandler) {
     this.cas = cas;
+    this.onChallenge = onChallenge;
   }
 
   /** ensureIc 成功后的身份；未建立会话为 null */
@@ -180,6 +196,23 @@ export class ReserveClient {
   }
 
   /**
+   * 身份/信用面板：未结束预约数、违约/处罚、最近 10 条信用明细。
+   * 三者串行请求并留间隔；任一接口非 0 直接按服务端 message 抛错。
+   */
+  async stats(): Promise<IcProfileStats> {
+    const countEnvelope = await this.icGet('reserve/count', '', '查询预约计数失败');
+    await sleep(PROFILE_GAP_MS);
+    const punishEnvelope = await this.icGet('reserve/punishInfo', '', '查询违约记录失败');
+    await sleep(PROFILE_GAP_MS);
+    const creditEnvelope = await this.icGet('creditRec/getOwn', 'page=1&pageNum=10', '查询信用记录失败');
+    return {
+      activeCount: parseCountData(countEnvelope.data),
+      punishments: parseRecordEnvelope(punishEnvelope, '学习空间违约记录'),
+      credits: parseRecordEnvelope(creditEnvelope, '学习空间信用记录')
+    };
+  }
+
+  /**
    * 提交预约。网络错误若发生在请求发出后，抛 ReserveOutcomeUnknownError：
    * 请求可能已被受理，页面须提示「结果未知」，先刷新我的预约再决定是否重提；
    * 登录等发送前阶段的失败原样抛出。
@@ -197,13 +230,29 @@ export class ReserveClient {
   /**
    * 登录握手（对应 xtcli 的 Session.login）：
    * auth/address → 跟随 authcenter 链路 → 需要时 CAS 取票 → 重新取地址 → account/info。
-   * Cookie 由共享仓库落盘，再次进入一般无需密码。
+   * Cookie 由共享仓库落盘，再次进入一般无需密码。CAS 要求验证码时交给页面的
+   * 兜底回调完成网页登录，回填 Cookie 后整段重试一次。
    */
   async ensureIc(): Promise<void> {
     if (this.icReady) {
       return;
     }
     this.account = null;
+    try {
+      await this.establishIc();
+    } catch (error) {
+      if (!(error instanceof SyncError) || error.kind !== SyncErrorKind.Challenge) {
+        throw error as Error;
+      }
+      const handler = this.onChallenge;
+      if (handler === undefined || !(await handler())) {
+        throw error;
+      }
+      await this.establishIc();
+    }
+  }
+
+  private async establishIc(): Promise<void> {
     await this.loginSite();
     const envelope = await this.request('account/info');
     if (envelope.code === IC_NOT_LOGIN) {
@@ -221,6 +270,11 @@ export class ReserveClient {
       throw new SyncError(SyncErrorKind.Session, `学习空间会话建立失败：${envelopeMessage(envelope)}`);
     }
     this.icReady = true;
+  }
+
+  /** 验证码兜底页面的入口：服务端生成的 auth/address 地址，按原样加载 */
+  async loginAddress(): Promise<string> {
+    return this.loadAddress();
   }
 
   private async loginSite(): Promise<void> {

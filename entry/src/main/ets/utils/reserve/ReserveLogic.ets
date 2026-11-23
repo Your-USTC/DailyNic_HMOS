@@ -508,3 +508,39 @@ export function groupReservations(rows: IcReservation[], nowMs: number = Date.no
 export function canCancel(row: IcReservation, meAccNo: number, nowMs: number = Date.now()): boolean {
   return reservationRelation(row, meAccNo) === ReservationRelation.Host && row.beginTime > nowMs;
 }
+
+export interface RecordField {
+  name: string;
+  value: string;
+}
+
+function fieldText(value: Object | number | string | boolean | undefined | null): string {
+  if (value === undefined || value === null) {
+    return '—';
+  }
+  if (typeof value === 'string') {
+    return value;
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return `${value}`;
+  }
+  try {
+    return JSON.stringify(value);
+  } catch (error) {
+    return '';
+  }
+}
+
+/**
+ * 违约/信用记录的字段契约未在文档中固定，按原样键值展示，
+ * 不做字段名猜测；嵌套结构保留 JSON 文本。
+ */
+export function recordFields(item: Object): RecordField[] {
+  const map = item as Record<string, Object>;
+  const keys = Object.keys(map);
+  const fields: RecordField[] = [];
+  for (let i = 0; i < keys.length; i++) {
+    fields.push({ name: keys[i], value: fieldText(map[keys[i]]) });
+  }
+  return fields;
+}

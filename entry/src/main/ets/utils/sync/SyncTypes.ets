@@ -56,6 +56,8 @@ export interface FallbackRequest {
   targetPrefix: string;
   /** kind='source' 时到达目标后执行，返回字符串 */
   extractScript?: string;
+  /** 可选页面标题；缺省按 kind 使用自动更新文案 */
+  title?: string;
 }
 
 export interface FallbackResult {
