@@ -47,6 +47,7 @@ export const LINK: LinkSet[] = [
       icon: $r('app.media.GongGongChaXun'), alias: ['教室查询'] },
     { title: $r('app.string.TuShuGuan'), url: [{ url: 'https://lib.ustc.edu.cn' }], icon: $r('app.media.TuShuGuan'), alias: ['借书', '还书'] },
     { title: $r('app.string.XueXiKongJian'), icon: $r('app.media.XueXiKongJian'), url: [
+      { url: 'Reserve', subtitle: '西图研讨室（原生）', notUrl: true },
       { url: 'https://ic.lib.ustc.edu.cn/mobile.html#/ic/homePage', subtitle: '西图研讨室' },
       { url: 'https://roombooking.cmet.ustc.edu.cn/artscenter/booking/#/croom', subtitle: '中区艺术教学中心' },
       { url: 'https://ipb.ustc.edu.cn/main.htm', subtitle: '中区创新实践基地' },
