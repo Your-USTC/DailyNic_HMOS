@@ -433,25 +433,6 @@ const WEEKDAY_LABELS: string[] = ['周日', '周一', '周二', '周三', '周�
 
 let ruleSeq: number = 0;
 
-/** 关键词按空白、英文/中文逗号、顿号、分号切分并去重，保留用户原始大小写用于展示 */
-export function parseKeywords(text: string): string[] {
-  const parts = text.split(/[\s,，、;；]+/);
-  const keywords: string[] = [];
-  const seen: Set<string> = new Set<string>();
-  for (let i = 0; i < parts.length; i++) {
-    const word = parts[i].trim();
-    if (word === '') {
-      continue;
-    }
-    const lower = word.toLowerCase();
-    if (!seen.has(lower)) {
-      seen.add(lower);
-      keywords.push(word);
-    }
-  }
-  return keywords;
-}
-
 export function createRule(name: string, clause: SecondClassClause): SecondClassRule {
   ruleSeq += 1;
   return { id: `rule-${Date.now().toString(36)}-${ruleSeq}`, name: name, enabled: true, clauses: [clause] };

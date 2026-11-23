@@ -555,6 +555,7 @@ struct SyncSettings {
       .height('100%')
       .scrollBar(BarState.Auto)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+      .align(Alignment.Top)
     }
     .title($r('app.string.auto_update'), {
       backgroundBlurStyle: BackgroundImage.blurLevel,

@@ -1660,10 +1660,16 @@ struct Index {
         .animationDuration(0)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
         .clip(false) // 放行各页的越界绘制，使其能穿到外层标题栏下方
-        .onChange((index: number) => {
-          this.currentIndex = index;
-          if (index !== 1) {
-            this.exitFunctionSearch();
+        .onAnimationStart((_index: number, targetIndex: number) => {
+          if (this.currentIndex !== targetIndex) {
+            this.currentIndex = targetIndex;
+            if (targetIndex !== 1) this.exitFunctionSearch();
+          }
+        })
+        .onChange((index: number) => { // 左右滑动时，这个要等到动画播放完毕，有延迟
+          if (this.currentIndex !== index) {
+            this.currentIndex = index;
+            if (index !== 1) this.exitFunctionSearch();
           }
         })
         .barOverlap(true)

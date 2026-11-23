@@ -12,6 +12,54 @@ const WEEKDAY_LABELS: string[] = ['日', '一', '二', '三', '四', '五', '六
 const WEEKDAY_CHECKBOX_GROUP: string = 'second_class_weekday';
 const MODULE_CHECKBOX_GROUP: string = 'second_class_module';
 
+enum RuleBlockType {
+  KEYWORD,
+  MODULE,
+  DAYS,
+  WINDOW
+}
+
+function blockTypeLabel(type: RuleBlockType): string {
+  switch (type) {
+    case RuleBlockType.KEYWORD:
+      return '关键词';
+    case RuleBlockType.MODULE:
+      return '模块';
+    case RuleBlockType.DAYS:
+      return '天数';
+    default:
+      return '每周时段';
+  }
+}
+
+/** 编辑器里的一个条件块；保存时同类块合并为数组，跨类取且 */
+class RuleBlockDraft {
+  readonly key: string;
+  readonly type: RuleBlockType;
+  keywordText: string = '';
+  moduleKeys: string[] = [];
+  daysText: string = '';
+  weekdays: number[] = [];
+  start: string = '18:00';
+  end: string = '22:00';
+
+  constructor(key: string, type: RuleBlockType) {
+    this.key = key;
+    this.type = type;
+  }
+
+  clone(): RuleBlockDraft {
+    const copy = new RuleBlockDraft(this.key, this.type);
+    copy.keywordText = this.keywordText;
+    copy.moduleKeys = this.moduleKeys.slice();
+    copy.daysText = this.daysText;
+    copy.weekdays = this.weekdays.slice();
+    copy.start = this.start;
+    copy.end = this.end;
+    return copy;
+  }
+}
+
 @Builder
 export function SecondClassRuleBuilder(name: string, param?: Object) {
   SecondClassRulePage();
@@ -19,7 +67,8 @@ export function SecondClassRuleBuilder(name: string, param?: Object) {
 
 /**
  * 第二课堂提醒规则编辑（设计 §7.4.4）：
- * 用户逐条组合「时间 + 模块 + 关键词」；规则之间取或，命中项按规则名分组展示。
+ * 用户通过可增删的条件块组合关键词、模块、天数与每周时段；
+ * 同类条件取或、跨类取且，规则之间取或，命中项按规则名分组展示。
  */
 @Entry
 @Component
@@ -28,14 +77,10 @@ struct SecondClassRulePage {
   @State modules: SecondClassModule[] = [];
   @State showEditor: boolean = false;
   @State editingId: string = '';
-  @State keywordText: string = '';
-  @State withinDaysText: string = '';
-  @State customWeekdays: number[] = [];
-  @State customStart: string = '18:00';
-  @State customEnd: string = '22:00';
-  @State selectedModuleKeys: string[] = [];
+  @State blocks: RuleBlockDraft[] = [];
   msgDialogController?: CustomDialogController;
   private editorBaseline: string = '';
+  private blockSeq: number = 0;
   menuItems: Array<NavigationMenuItem> = [
     {
       value: '添加规则',
@@ -137,75 +182,187 @@ struct SecondClassRulePage {
     return false;
   }
 
+  private blockOf(key: string): RuleBlockDraft | null {
+    for (let i = 0; i < this.blocks.length; i++) {
+      if (this.blocks[i].key === key) {
+        return this.blocks[i];
+      }
+    }
+    return null;
+  }
+
+  /** ForEach 按 key 复用节点，块内容必须经 this.blocks 读取，直接读旧对象不会触发刷新 */
+  private blockKeywordText(key: string): string {
+    const block = this.blockOf(key);
+    return block === null ? '' : block.keywordText;
+  }
+
+  private blockDaysText(key: string): string {
+    const block = this.blockOf(key);
+    return block === null ? '' : block.daysText;
+  }
+
+  private blockStart(key: string): string {
+    const block = this.blockOf(key);
+    return block === null ? '18:00' : block.start;
+  }
+
+  private blockEnd(key: string): string {
+    const block = this.blockOf(key);
+    return block === null ? '22:00' : block.end;
+  }
+
+  private blockModuleSelected(key: string, moduleKey: string): boolean {
+    const block = this.blockOf(key);
+    return block !== null && this.containsKey(block.moduleKeys, moduleKey);
+  }
+
+  private blockWeekdaySelected(key: string, day: number): boolean {
+    const block = this.blockOf(key);
+    return block !== null && this.containsDay(block.weekdays, day);
+  }
+
+  private replaceBlock(next: RuleBlockDraft): void {
+    const out: RuleBlockDraft[] = [];
+    for (let i = 0; i < this.blocks.length; i++) {
+      out.push(this.blocks[i].key === next.key ? next : this.blocks[i]);
+    }
+    this.blocks = out;
+  }
+
+  private makeBlock(type: RuleBlockType): RuleBlockDraft {
+    this.blockSeq += 1;
+    return new RuleBlockDraft(`block-${this.blockSeq}`, type);
+  }
+
+  private hasDaysBlock(): boolean {
+    for (let i = 0; i < this.blocks.length; i++) {
+      if (this.blocks[i].type === RuleBlockType.DAYS) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private addBlock(type: RuleBlockType): void {
+    if (type === RuleBlockType.DAYS && this.hasDaysBlock()) {
+      this.toast('天数条件最多添加一条');
+      return;
+    }
+    this.blocks = this.blocks.concat([this.makeBlock(type)]);
+  }
+
+  private removeBlock(key: string): void {
+    const out: RuleBlockDraft[] = [];
+    for (let i = 0; i < this.blocks.length; i++) {
+      if (this.blocks[i].key !== key) {
+        out.push(this.blocks[i]);
+      }
+    }
+    this.blocks = out;
+  }
+
+  private updateKeyword(key: string, text: string): void {
+    const block = this.blockOf(key);
+    if (block === null) {
+      return;
+    }
+    const next = block.clone();
+    next.keywordText = text;
+    this.replaceBlock(next);
+  }
+
+  private updateDays(key: string, text: string): void {
+    const block = this.blockOf(key);
+    if (block === null) {
+      return;
+    }
+    const next = block.clone();
+    next.daysText = text;
+    this.replaceBlock(next);
+  }
+
   /**
    * 回填 select 时框架会在重建阶段补发 onChange，所以按上报值写入而非取反；
    * 值未变化时直接返回，避免在渲染期修改 @State 造成重渲染振荡。
    */
-  private setModuleSelected(key: string, isOn: boolean): void {
-    if (this.containsKey(this.selectedModuleKeys, key) === isOn) {
+  private toggleModule(key: string, moduleKey: string, isOn: boolean): void {
+    const block = this.blockOf(key);
+    if (block === null || this.containsKey(block.moduleKeys, moduleKey) === isOn) {
       return;
     }
-    const next: string[] = [];
-    for (let i = 0; i < this.selectedModuleKeys.length; i++) {
-      if (this.selectedModuleKeys[i] !== key) {
-        next.push(this.selectedModuleKeys[i]);
+    const next = block.clone();
+    const keys: string[] = [];
+    for (let i = 0; i < next.moduleKeys.length; i++) {
+      if (next.moduleKeys[i] !== moduleKey) {
+        keys.push(next.moduleKeys[i]);
       }
     }
     if (isOn) {
-      next.push(key);
+      keys.push(moduleKey);
     }
-    this.selectedModuleKeys = next;
+    next.moduleKeys = keys;
+    this.replaceBlock(next);
   }
 
-  private setWeekdaySelected(day: number, isOn: boolean): void {
-    if (this.containsDay(this.customWeekdays, day) === isOn) {
+  private toggleWeekday(key: string, day: number, isOn: boolean): void {
+    const block = this.blockOf(key);
+    if (block === null || this.containsDay(block.weekdays, day) === isOn) {
       return;
     }
-    const next: number[] = [];
-    for (let i = 0; i < this.customWeekdays.length; i++) {
-      if (this.customWeekdays[i] !== day) {
-        next.push(this.customWeekdays[i]);
+    const next = block.clone();
+    const days: number[] = [];
+    for (let i = 0; i < next.weekdays.length; i++) {
+      if (next.weekdays[i] !== day) {
+        days.push(next.weekdays[i]);
       }
     }
     if (isOn) {
-      next.push(day);
+      days.push(day);
     }
-    next.sort((a: number, b: number): number => a - b);
-    this.customWeekdays = next;
+    days.sort((a: number, b: number): number => a - b);
+    next.weekdays = days;
+    this.replaceBlock(next);
   }
 
   /**
    * 组的勾选状态由组内 Checkbox 派生；只在整组全选/全不选时批量回写。
    * 部分选中交给各 Checkbox 的 onChange 合并，避免重建期补发的整组结果覆盖已恢复的选项。
    */
-  private applyWeekdayGroup(result: CheckboxGroupResult): void {
-    if (result.status === SelectStatus.Part) {
+  private applyWeekdayGroup(key: string, result: CheckboxGroupResult): void {
+    const block = this.blockOf(key);
+    if (block === null || result.status === SelectStatus.Part) {
       return;
     }
     const all = result.status === SelectStatus.All;
-    if (all === (this.customWeekdays.length === WEEKDAY_LABELS.length)) {
+    if (all === (block.weekdays.length === WEEKDAY_LABELS.length)) {
       return;
     }
-    this.customWeekdays = all ? [0, 1, 2, 3, 4, 5, 6] : [];
+    const next = block.clone();
+    next.weekdays = all ? [0, 1, 2, 3, 4, 5, 6] : [];
+    this.replaceBlock(next);
   }
 
-  private applyModuleGroup(result: CheckboxGroupResult): void {
-    if (result.status === SelectStatus.Part) {
+  private applyModuleGroup(key: string, result: CheckboxGroupResult): void {
+    const block = this.blockOf(key);
+    if (block === null || result.status === SelectStatus.Part) {
       return;
     }
     const all = result.status === SelectStatus.All;
-    if (all === (this.selectedModuleKeys.length === this.modules.length)) {
+    if (all === (block.moduleKeys.length === this.modules.length)) {
       return;
     }
+    const next = block.clone();
     if (!all) {
-      this.selectedModuleKeys = [];
-      return;
+      next.moduleKeys = [];
+    } else {
+      const keys: string[] = [];
+      for (let i = 0; i < this.modules.length; i++) {
+        keys.push(this.modules[i].key);
+      }
+      next.moduleKeys = keys;
     }
-    const next: string[] = [];
-    for (let i = 0; i < this.modules.length; i++) {
-      next.push(this.modules[i].key);
-    }
-    this.selectedModuleKeys = next;
+    this.replaceBlock(next);
   }
 
   private setEnabled(rule: SecondClassRule, enabled: boolean): void {
@@ -298,46 +455,83 @@ struct SecondClassRulePage {
 
   private openNew(): void {
     this.editingId = '';
-    this.keywordText = '';
-    this.withinDaysText = '';
-    this.customWeekdays = [];
-    this.customStart = '18:00';
-    this.customEnd = '22:00';
-    this.selectedModuleKeys = [];
+    this.blocks = [];
     this.editorBaseline = this.editorSnapshot();
     this.showEditor = true;
   }
 
   private openEdit(rule: SecondClassRule): void {
-    const clause = this.clauseOf(rule);
     this.editingId = rule.id;
-    this.keywordText = clause.keywords !== undefined ? clause.keywords.join(' ') : '';
-    this.selectedModuleKeys = clause.moduleKeys !== undefined ? clause.moduleKeys.slice() : [];
-    const withinDays = clause.withinDays;
-    this.withinDaysText = withinDays !== undefined && withinDays > 0 ? `${withinDays}` : '';
-    this.customWeekdays = [];
-    this.customStart = '18:00';
-    this.customEnd = '22:00';
-    const windows = clause.weekWindows;
-    if (windows !== undefined && windows.length > 0) {
-      const days: number[] = [];
-      for (let i = 0; i < windows.length; i++) {
-        const weekday = windows[i].weekday;
-        if (!this.containsDay(days, weekday)) {
-          days.push(weekday);
-        }
-      }
-      days.sort((a: number, b: number): number => a - b);
-      this.customWeekdays = days;
-      this.customStart = windows[0].start;
-      this.customEnd = windows[0].end;
-    }
+    this.blocks = this.blocksOf(this.clauseOf(rule));
     this.editorBaseline = this.editorSnapshot();
     this.showEditor = true;
   }
 
-  private pickClock(isStart: boolean): void {
-    const current = isStart ? this.customStart : this.customEnd;
+  /** 子句回填为条件块：起止相同的窗口归入同一块，与 describeWeekWindows 的口径一致 */
+  private blocksOf(clause: SecondClassClause): RuleBlockDraft[] {
+    const blocks: RuleBlockDraft[] = [];
+    const keywords = clause.keywords;
+    if (keywords !== undefined) {
+      for (let i = 0; i < keywords.length; i++) {
+        const word = keywords[i].trim();
+        if (word === '') {
+          continue;
+        }
+        const block = this.makeBlock(RuleBlockType.KEYWORD);
+        block.keywordText = word;
+        blocks.push(block);
+      }
+    }
+    const moduleKeys = clause.moduleKeys;
+    if (moduleKeys !== undefined && moduleKeys.length > 0) {
+      const block = this.makeBlock(RuleBlockType.MODULE);
+      block.moduleKeys = moduleKeys.slice();
+      blocks.push(block);
+    }
+    const withinDays = clause.withinDays;
+    if (withinDays !== undefined && withinDays > 0) {
+      const block = this.makeBlock(RuleBlockType.DAYS);
+      block.daysText = `${withinDays}`;
+      blocks.push(block);
+    }
+    const windows = clause.weekWindows;
+    if (windows !== undefined) {
+      for (let i = 0; i < windows.length; i++) {
+        const window = windows[i];
+        let block: RuleBlockDraft | null = null;
+        for (let j = 0; j < blocks.length; j++) {
+          const candidate = blocks[j];
+          if (candidate.type === RuleBlockType.WINDOW &&
+            candidate.start === window.start && candidate.end === window.end) {
+            block = candidate;
+            break;
+          }
+        }
+        if (block === null) {
+          block = this.makeBlock(RuleBlockType.WINDOW);
+          block.start = window.start;
+          block.end = window.end;
+          blocks.push(block);
+        }
+        if (!this.containsDay(block.weekdays, window.weekday)) {
+          block.weekdays.push(window.weekday);
+        }
+      }
+      for (let i = 0; i < blocks.length; i++) {
+        if (blocks[i].type === RuleBlockType.WINDOW) {
+          blocks[i].weekdays.sort((a: number, b: number): number => a - b);
+        }
+      }
+    }
+    return blocks;
+  }
+
+  private pickClock(key: string, isStart: boolean): void {
+    const block = this.blockOf(key);
+    if (block === null) {
+      return;
+    }
+    const current = isStart ? block.start : block.end;
     const parts = current.split(':');
     const selected = new Date();
     selected.setHours(Number(parts[0]), Number(parts[1]), 0, 0);
@@ -345,41 +539,84 @@ struct SecondClassRulePage {
       selected: selected,
       useMilitaryTime: true,
       onAccept: (value: TimePickerResult) => {
-        const text = `${value.hour.toString().padStart(2, '0')}:${value.minute.toString().padStart(2, '0')}`;
-        if (isStart) {
-          this.customStart = text;
-        } else {
-          this.customEnd = text;
+        const latest = this.blockOf(key);
+        if (latest === null) {
+          return;
         }
+        const text = `${value.hour.toString().padStart(2, '0')}:${value.minute.toString().padStart(2, '0')}`;
+        const next = latest.clone();
+        if (isStart) {
+          next.start = text;
+        } else {
+          next.end = text;
+        }
+        this.replaceBlock(next);
       }
     });
   }
 
+  /** 条件块合并为一个子句：同类取或（数组），跨类取且；天数条件只保留一条 */
   private buildClause(): SecondClassClause | null {
     const clause: SecondClassClause = {};
-    const keywords = SecondClassReminder.parseKeywords(this.keywordText);
+    const keywords: string[] = [];
+    const moduleKeys: string[] = [];
+    const windows: SecondClassWeekWindow[] = [];
+    let withinDays: number = 0;
+    for (let i = 0; i < this.blocks.length; i++) {
+      const block = this.blocks[i];
+      if (block.type === RuleBlockType.KEYWORD) {
+        const word = block.keywordText.trim();
+        if (word !== '') {
+          this.pushKeyword(keywords, word);
+        }
+      } else if (block.type === RuleBlockType.MODULE) {
+        for (let j = 0; j < block.moduleKeys.length; j++) {
+          if (!this.containsKey(moduleKeys, block.moduleKeys[j])) {
+            moduleKeys.push(block.moduleKeys[j]);
+          }
+        }
+      } else if (block.type === RuleBlockType.DAYS) {
+        const withinText = block.daysText.trim();
+        if (withinText !== '') {
+          if (!/^\d+$/.test(withinText) || Number(withinText) <= 0) {
+            this.toast('天数需为正整数');
+            return null;
+          }
+          withinDays = Number(withinText);
+        }
+      } else {
+        if (block.weekdays.length === 0) {
+          this.toast('请为时段条件选择星期');
+          return null;
+        }
+        for (let j = 0; j < block.weekdays.length; j++) {
+          windows.push({ weekday: block.weekdays[j], start: block.start, end: block.end });
+        }
+      }
+    }
     if (keywords.length > 0) {
       clause.keywords = keywords;
     }
-    if (this.selectedModuleKeys.length > 0) {
-      clause.moduleKeys = this.selectedModuleKeys.slice();
+    if (moduleKeys.length > 0) {
+      clause.moduleKeys = moduleKeys;
     }
-    const withinText = this.withinDaysText.trim();
-    if (withinText !== '') {
-      if (!/^\d+$/.test(withinText) || Number(withinText) <= 0) {
-        this.toast('天数需为正整数');
-        return null;
-      }
-      clause.withinDays = Number(withinText);
+    if (withinDays > 0) {
+      clause.withinDays = withinDays;
     }
-    if (this.customWeekdays.length > 0) {
-      const windows: SecondClassWeekWindow[] = [];
-      for (let i = 0; i < this.customWeekdays.length; i++) {
-        windows.push({ weekday: this.customWeekdays[i], start: this.customStart, end: this.customEnd });
-      }
+    if (windows.length > 0) {
       clause.weekWindows = windows;
     }
     return clause;
+  }
+
+  private pushKeyword(list: string[], word: string): void {
+    const lower = word.toLowerCase();
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].toLowerCase() === lower) {
+        return;
+      }
+    }
+    list.push(word);
   }
 
   private buildRuleName(clause: SecondClassClause): string {
@@ -427,14 +664,13 @@ struct SecondClassRulePage {
   }
 
   private editorSnapshot(): string {
-    return [
-      this.keywordText,
-      this.withinDaysText,
-      this.customWeekdays.join(','),
-      this.customStart,
-      this.customEnd,
-      this.selectedModuleKeys.join(',')
-    ].join('|');
+    const parts: string[] = [];
+    for (let i = 0; i < this.blocks.length; i++) {
+      const block = this.blocks[i];
+      parts.push([`${block.type}`, block.keywordText, block.moduleKeys.join(','),
+        block.daysText, block.weekdays.join(','), block.start, block.end].join('~'));
+    }
+    return parts.join('|');
   }
 
   /** 请求关闭编辑弹窗；有未保存的更改时先确认，dismissSheet 来自 bindSheet 的交互关闭拦截 */
@@ -516,7 +752,7 @@ struct SecondClassRulePage {
   editorSheet() {
     Column() {
       Row({ space: 5 }) {
-        Text(this.editingId === '' ? '添加提醒规则' : '编辑提醒规则')
+        Text(this.editingId === '' ? '添加规则' : '编辑规则')
           .fontSize(24)
           .fontWeight(FontWeight.Bold)
           .layoutWeight(1)
@@ -571,137 +807,30 @@ struct SecondClassRulePage {
 
       Scroll() {
         Column() {
-          Row() {
-            Text('关键词：')
-            TextInput({ text: this.keywordText, placeholder: '标题或地点 空格/逗号分隔' })
-              .layoutWeight(1)
-              .textOverflow(TextOverflow.Ellipsis)
-              .cancelButton({ style: CancelButtonStyle.INPUT })
-              .onChange((value: string) => {
-                this.keywordText = value;
-              })
-          }
-          .width('100%')
-          .margin({ bottom: 8 })
-
-          Row() {
-            Text('在')
-              .layoutWeight(1)
-            TextInput({ text: this.withinDaysText, placeholder: '不限' })
-              .type(InputType.Number)
-              .width(72)
-              .textAlign(TextAlign.Center)
-              .onChange((value: string) => {
-                this.withinDaysText = value;
-              })
-            Text('天内开始')
-              .margin({ left: 6 })
-          }
-          .width('100%')
-          .margin({ bottom: 5 })
-
-          Column() {
-            Row() {
-              Text('在每周')
-              CheckboxGroup({ group: WEEKDAY_CHECKBOX_GROUP })
-                .checkboxShape(CheckBoxShape.ROUNDED_SQUARE)
-                .selectedColor(this.accentColor())
-                .onChange((result: CheckboxGroupResult) => this.applyWeekdayGroup(result))
-              Text() {
-                Span('全选')
-                  .fontSize(14)
-                Span(' 的')
-              }
-              .layoutWeight(1)
-              Text(this.customStart)
-                .fontSize(14)
-                .fontColor(this.accentColor())
-                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                .borderRadius(16)
-                .backgroundColor($r('app.color.list_item_count_background'))
-                .border({ width: 1, color: this.accentColor() })
-                .onClick(() => this.pickClock(true))
-              Text(' ~ ')
-              Text(this.customEnd)
-                .fontSize(14)
-                .fontColor(this.accentColor())
-                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                .borderRadius(16)
-                .backgroundColor($r('app.color.list_item_count_background'))
-                .border({ width: 1, color: this.accentColor() })
-                .onClick(() => this.pickClock(false))
-            }
-            .width('100%')
-            .margin({ bottom: 5 })
-            Flex({ wrap: FlexWrap.Wrap }) {
-              ForEach([0, 1, 2, 3, 4, 5, 6], (day: number) => {
-                Row() {
-                  Checkbox({ name: `second_class_weekday_${day}`, group: WEEKDAY_CHECKBOX_GROUP })
-                    .shape(CheckBoxShape.ROUNDED_SQUARE)
-                    .select(this.containsDay(this.customWeekdays, day))
-                    .selectedColor(this.accentColor())
-                    .onChange((isOn: boolean) => this.setWeekdaySelected(day, isOn))
-                  Text(WEEKDAY_LABELS[day])
-                    .fontSize(14)
-                }
-                .margin({ right: 8, bottom: 4 })
-              }, (day: number) => `${day}`)
-            }
-            .width('100%')
-          }
-          .alignItems(HorizontalAlign.Start)
-          .width('100%')
-          .margin({ bottom: 8 })
-
-          Column() {
-            Row() {
-              Text('模块')
-                .layoutWeight(1)
-              if (this.modules.length > 0) {
-                Row() {
-                  CheckboxGroup({ group: MODULE_CHECKBOX_GROUP })
-                    .checkboxShape(CheckBoxShape.ROUNDED_SQUARE)
-                    .selectedColor(this.accentColor())
-                    .onChange((result: CheckboxGroupResult) => this.applyModuleGroup(result))
-                  Text('全选')
-                    .fontSize(14)
-                }
-              }
-            }
-            .width('100%')
-            .margin({ bottom: 5 })
-            if (this.modules.length === 0) {
-              Text('暂无可选模块，请先在设置页同步第二课堂快照')
-                .fontSize(12)
-                .fontColor($r('app.color.transparent_text'))
-                .width('100%')
-            } else {
-              Flex({ wrap: FlexWrap.Wrap }) {
-                ForEach(this.modules, (module: SecondClassModule) => {
-                  Row() {
-                    Checkbox({ name: `second_class_module_${module.key}`, group: MODULE_CHECKBOX_GROUP })
-                      .shape(CheckBoxShape.ROUNDED_SQUARE)
-                      .select(this.containsKey(this.selectedModuleKeys, module.key))
-                      .selectedColor(this.accentColor())
-                      .onChange((isOn: boolean) => this.setModuleSelected(module.key, isOn))
-                    Text(module.name)
-                      .fontSize(14)
-                  }
-                  .margin({ right: 8, bottom: 4 })
-                }, (module: SecondClassModule) => module.key)
-              }
+          if (this.blocks.length === 0) {
+            Text('未添加条件：将匹配所有未报名且未结束的项目')
+              .fontSize(13)
+              .fontColor($r('app.color.transparent_text'))
               .width('100%')
-            }
+              .margin({ bottom: 8 })
           }
-          .alignItems(HorizontalAlign.Start)
+          ForEach(this.blocks, (block: RuleBlockDraft) => {
+            this.blockCard(block)
+          }, (block: RuleBlockDraft) => block.key)
+          Flex({ wrap: FlexWrap.Wrap }) {
+            this.addBlockChip(RuleBlockType.KEYWORD)
+            this.addBlockChip(RuleBlockType.MODULE)
+            this.addBlockChip(RuleBlockType.DAYS)
+            this.addBlockChip(RuleBlockType.WINDOW)
+          }
           .width('100%')
           .margin({ bottom: 8 })
         }
-        .width('90%')
+        .width('100%')
         .margin({ bottom: 16 })
         .alignItems(HorizontalAlign.Start)
       }
-      .fadingEdge(true)
+      .borderRadius({ topLeft: 28, topRight: 28 })
       .width('100%')
       .layoutWeight(1)
       .align(Alignment.Top)
@@ -711,6 +840,155 @@ struct SecondClassRulePage {
     .width('100%')
     .height('100%')
     .padding({ top: 16, left: 16, right: 16 })
+  }
+
+  @Builder
+  addBlockChip(type: RuleBlockType) {
+    Text(`+ ${blockTypeLabel(type)}`)
+      .fontSize(14)
+      .fontColor(this.accentColor())
+      .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+      .borderRadius(16)
+      .border({ width: 1, color: this.accentColor() })
+      .margin({ right: 8, bottom: 4 })
+      .opacity(type === RuleBlockType.DAYS && this.hasDaysBlock() ? 0.4 : 1)
+      .onClick(() => this.addBlock(type))
+  }
+
+  @Builder
+  blockCard(block: RuleBlockDraft) {
+    Column() {
+      Row() {
+        Text(blockTypeLabel(block.type))
+          .layoutWeight(1)
+          .fontWeight(FontWeight.Bold)
+        Row() {
+          Image($r('app.media.close'))
+            .width(18)
+            .height(18)
+            .draggable(false)
+        }
+        .padding(4)
+        .borderRadius(11)
+        .onClick(() => this.removeBlock(block.key))
+      }
+      .width('100%')
+      .margin({ bottom: 6 })
+      .padding({ left: 8 })
+
+      if (block.type === RuleBlockType.KEYWORD) {
+        TextInput({ text: this.blockKeywordText(block.key), placeholder: '标题或地点中的文字' })
+          .width('100%')
+          .onChange((value: string) => this.updateKeyword(block.key, value))
+      } else if (block.type === RuleBlockType.MODULE) {
+        if (this.modules.length === 0) {
+          Text('暂无可选模块，请先在设置页同步第二课堂快照')
+            .fontSize(12)
+            .fontColor($r('app.color.transparent_text'))
+            .width('100%')
+        } else {
+          Flex({ wrap: FlexWrap.Wrap }) {
+            Row() {
+              CheckboxGroup({ group: `${MODULE_CHECKBOX_GROUP}_${block.key}` })
+                .checkboxShape(CheckBoxShape.ROUNDED_SQUARE)
+                .selectedColor(this.accentColor())
+                .onChange((result: CheckboxGroupResult) => this.applyModuleGroup(block.key, result))
+              Text('全选')
+                .fontSize(14)
+            }
+            ForEach(this.modules, (module: SecondClassModule) => {
+              Row() {
+                Checkbox({ name: `${MODULE_CHECKBOX_GROUP}_${block.key}_${module.key}`, group: `${MODULE_CHECKBOX_GROUP}_${block.key}` })
+                  .shape(CheckBoxShape.ROUNDED_SQUARE)
+                  .select(this.blockModuleSelected(block.key, module.key))
+                  .selectedColor(this.accentColor())
+                  .onChange((isOn: boolean) => this.toggleModule(block.key, module.key, isOn))
+                Text(module.name)
+                  .fontSize(14)
+              }
+              .margin({ right: 8, bottom: 4 })
+            }, (module: SecondClassModule) => module.key)
+          }
+          .width('100%')
+        }
+      } else if (block.type === RuleBlockType.DAYS) {
+        Row() {
+          Text('开始时间在 ')
+          TextInput({ text: this.blockDaysText(block.key), placeholder: '不限' })
+            .type(InputType.Number)
+            .width(72)
+            .textAlign(TextAlign.Center)
+            .onChange((value: string) => this.updateDays(block.key, value))
+          Text('天之内')
+            .margin({ left: 6 })
+        }
+        .width('100%')
+        .padding({ left: 18 })
+      } else {
+        this.windowBlock(block)
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding(10)
+    .margin({ bottom: 8 })
+    .borderRadius(28)
+    .backgroundColor($r('app.color.grid_background'))
+  }
+
+  @Builder
+  windowBlock(block: RuleBlockDraft) {
+    Column() {
+      Row() {
+        Text('每周')
+        CheckboxGroup({ group: `${WEEKDAY_CHECKBOX_GROUP}_${block.key}` })
+          .checkboxShape(CheckBoxShape.ROUNDED_SQUARE)
+          .selectedColor(this.accentColor())
+          .onChange((result: CheckboxGroupResult) => this.applyWeekdayGroup(block.key, result))
+        Text() {
+          Span('全选')
+            .fontSize(14)
+          Span(' 的')
+        }
+        .layoutWeight(1)
+        Text(this.blockStart(block.key))
+          .fontSize(14)
+          .fontColor(this.accentColor())
+          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+          .borderRadius(16)
+          .backgroundColor($r('app.color.list_item_count_background'))
+          .border({ width: 1, color: this.accentColor() })
+          .onClick(() => this.pickClock(block.key, true))
+        Text(' ~ ')
+        Text(this.blockEnd(block.key))
+          .fontSize(14)
+          .fontColor(this.accentColor())
+          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+          .borderRadius(16)
+          .backgroundColor($r('app.color.list_item_count_background'))
+          .border({ width: 1, color: this.accentColor() })
+          .onClick(() => this.pickClock(block.key, false))
+      }
+      .width('100%')
+      .margin({ bottom: 5 })
+      Flex({ wrap: FlexWrap.Wrap }) {
+        ForEach([0, 1, 2, 3, 4, 5, 6], (day: number) => {
+          Row() {
+            Checkbox({ name: `${WEEKDAY_CHECKBOX_GROUP}_${block.key}_${day}`, group: `${WEEKDAY_CHECKBOX_GROUP}_${block.key}` })
+              .shape(CheckBoxShape.ROUNDED_SQUARE)
+              .select(this.blockWeekdaySelected(block.key, day))
+              .selectedColor(this.accentColor())
+              .onChange((isOn: boolean) => this.toggleWeekday(block.key, day, isOn))
+            Text(WEEKDAY_LABELS[day])
+              .fontSize(14)
+          }
+          .margin({ right: 8, bottom: 4 })
+        }, (day: number) => `${day}`)
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -733,13 +1011,10 @@ struct SecondClassRulePage {
   rulesNotice() {
     Column() {
       this.noticeTitle('〓规则用途〓')
-      this.noticeBody('1. 命中此处规则的第二课堂项目将会出现在首页提醒。\n2. 整体逻辑按照与或式判断：单个规则内部全部满足，且满足规则列表中的任一条目即可。\n3. 可添加多条规则，命中结果按规则名分组。\n4. 此外，只筛选未报名且未结束的项目。')
+      this.noticeBody('1. 符合规则的第二课堂项目会出现在首页提醒中。\n2. 自动拉取网站上的二课到本地，然后根据本地的数据进行筛选，因此具有一定的滞后性。\n3. 由于系统限制，二课筛选只能在 App 处于前台时进行，且仅限 App 内通知，无法主动发送系统通知。')
 
-      this.noticeTitle('〓关键词〓')
-      this.noticeBody('1. 命中标题或地点中的任意一个关键词即可。\n2. 留空表示不限制。')
-
-      this.noticeTitle('〓时间与模块〓')
-      this.noticeBody('1. 不选模块表示不限模块。\n2. 天数与星期时段互相独立，留空表示不限制；同时填写时需同时满足。\n3. 只填星期时段时不限活动远近。\n4. 结束时间不晚于开始时间时，自动视为跨天。')
+      this.noticeTitle('〓判定逻辑〓')
+      this.noticeBody('1. 不同规则之间是「或」的关系，即命中任意一条规则的二课都会展示。\n2. 同一条规则中，同类条件之间取或，不同类条件之间取且。')
     }
     .padding({ left: 16, right: 16, bottom: 16 })
     .width('100%')
