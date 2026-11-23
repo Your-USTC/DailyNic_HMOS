@@ -138,7 +138,7 @@ struct Index {
   private greeting(): string {
     const hour = this.currentTime.getHours();
     if (hour < 6) {
-      return '午夜好';
+      return '辛苦啦';
     } else if (hour < 9) {
       return '早上好';
     } else if (hour < 11) {
@@ -497,27 +497,49 @@ struct Index {
   @Builder listBuilder() {
     Row() {
       List({ space: 16, scroller: this.scrollerForTitle }) {
+        ListItem() {
+          Column() {
+            Text($r('app.string.ZuiChangFangWen'))
+              .fontColor(this.currentListIndex === 0 ? presetColor[BackgroundImage.themeColor].accentColor : $r('app.color.normal_text'))
+              .fontSize('16fp')
+              .fontWeight(this.currentListIndex === 0 ? FontWeight.Bold : FontWeight.Normal)
+              .margin({ top: '15vp' })
+
+            Divider()
+              .color(presetColor[BackgroundImage.themeColor].accentColor)
+              .strokeWidth(2)
+              .width(`${this.getUIContext().getMeasureUtils().measureText({ textContent: $r('app.string.ZuiChangFangWen'), fontSize: '16fp' })}px`)
+              .margin({ top: '4vp' })
+              .visibility(this.currentListIndex === 0 ? Visibility.Visible : Visibility.Hidden)
+          }
+          .justifyContent(FlexAlign.Center)
+          .onClick(() => {
+            this.scrollerForList.scrollToIndex(0);
+            this.scrollerForTitle.scrollToIndex(0);
+            this.currentListIndex = 0;
+          })
+        }
         ForEach(LINK, (item: LinkSet, index) => {
           ListItem() {
             Column() {
               Text(item.title)
-                .fontColor(this.currentListIndex === index ? presetColor[BackgroundImage.themeColor].accentColor : $r('app.color.normal_text'))
+                .fontColor(this.currentListIndex === index + 1 ? presetColor[BackgroundImage.themeColor].accentColor : $r('app.color.normal_text'))
                 .fontSize('16fp')
-                .fontWeight(this.currentListIndex === index ? FontWeight.Bold : FontWeight.Normal)
+                .fontWeight(this.currentListIndex === index + 1 ? FontWeight.Bold : FontWeight.Normal)
                 .margin({ top: '15vp' })
 
               Divider()
                 .color(presetColor[BackgroundImage.themeColor].accentColor)
                 .strokeWidth(2)
-                .width(this.getUIContext().getMeasureUtils().measureText({ textContent: item.title, fontSize: '16fp' }).toString() + 'px')
+                .width(`${this.getUIContext().getMeasureUtils().measureText({ textContent: item.title, fontSize: '16fp' })}px`)
                 .margin({ top: '4vp' })
-                .visibility(this.currentListIndex === index ? Visibility.Visible : Visibility.Hidden)
+                .visibility(this.currentListIndex === index + 1 ? Visibility.Visible : Visibility.Hidden)
             }
             .justifyContent(FlexAlign.Center)
             .onClick(() => {
               this.scrollerForList.scrollToIndex(index + 1);
-              this.scrollerForTitle.scrollToIndex(index);
-              this.currentListIndex = index;
+              this.scrollerForTitle.scrollToIndex(index + 1);
+              this.currentListIndex = index + 1;
             })
           }
         })//, (item: string, index: number) => index + JSON.stringify(item))
@@ -994,20 +1016,23 @@ struct Index {
                           Text($r('app.string.class_soon',
                             Math.ceil((this.todayBeginTime +
                               ScheduleSources.commonClassStamp[course.timeSpan[0]][0] - this.currentTime.getTime()) / 60000)))
-                            .fontSize(14)
+                            .fontSize(13)
                             .fontColor($r('app.color.green'));
                         } else if (this.currentTime.getTime() >
                           this.todayBeginTime + ScheduleSources.commonClassStamp[course.timeSpan[0]][0] &&
                           this.currentTime.getTime() < this.todayBeginTime +
                           ScheduleSources.commonClassStamp[course.timeSpan[course.timeSpan.length - 1]][1]) {
                           Text($r('app.string.class_in_session'))
+                            .fontSize(13)
                             .fontColor($r('app.color.bright_blue'));
                         } else if (this.currentTime.getTime() >
                           this.todayBeginTime + ScheduleSources.commonClassStamp[course.timeSpan[course.timeSpan.length - 1]][1]) {
                           Text($r('app.string.class_end'))
+                            .fontSize(13)
                             .fontColor($r('app.color.red'));
                         } else {
                           Text($r('app.string.class_not_start'))
+                            .fontSize(13)
                             .fontColor($r('app.color.green'));
                         }
                       }
@@ -1278,17 +1303,16 @@ struct Index {
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
 
                       if (item.startTime > 0) {
-                        Text(secondClassCountdown(item.startTime, this.currentTime.getTime()))
-                          .fontSize(13)
-                          .fontColor($r('app.color.green'))
-                          .width('100%')
-
-                        Text(`${secondClassTimeText(item.startTime)} ${item.location}`)
-                          .fontSize(13)
-                          .fontColor($r('app.color.transparent_text'))
-                          .width('100%')
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        Text() {
+                          Span(secondClassCountdown(item.startTime, this.currentTime.getTime()))
+                            .fontColor($r('app.color.green'))
+                          Span(`  ${secondClassTimeText(item.startTime)} ${item.location}`)
+                            .fontColor($r('app.color.transparent_text'))
+                        }
+                        .width('100%')
+                        .fontSize(13)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
                       }
                     }
                     .width('100%')
@@ -1318,7 +1342,7 @@ struct Index {
     }
     .width('100%')
     .height('100%')
-    .scrollBar(BarState.Auto)
+    .scrollBar(BarState.Off)
     .padding({ left: 12, right: 12 })
     .margin({ top: 8 })
     .contentEndOffset(90)
@@ -1362,10 +1386,10 @@ struct Index {
     .edgeEffect(EdgeEffect.Spring)
     .scrollBar(BarState.Off)
     .onScrollIndex((start: number) => {
-      // 第 0 项是常用区，分区索引从第 1 项开始
+      // 第 0 项是「最常访问」，其后是各分区，标题栏索引与列表索引一致
       if (this.searchText.trim() === '') {
-        this.currentListIndex = Math.max(0, start - 1)
-        this.scrollerForTitle.scrollToIndex(this.currentListIndex);
+        this.currentListIndex = start
+        this.scrollerForTitle.scrollToIndex(start);
       }
     })
     .width('100%')
@@ -1484,7 +1508,7 @@ struct Index {
     .width('100%')
     .padding({ left: 12, right: 12 })
     .margin({ top: 8 })
-    .scrollBar(BarState.Auto)
+    .scrollBar(BarState.Off)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .contentEndOffset(80)
     .clip(false) // 不裁剪越界内容，使上滑时列表穿到标题栏下方
@@ -1636,10 +1660,9 @@ struct Index {
         .animationDuration(0)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
         .clip(false) // 放行各页的越界绘制，使其能穿到外层标题栏下方
-        // animationDuration 为 0 时 onAnimationStart 不再触发，改用 onChange 同步 Tab 索引
-        .onAnimationStart((_index: number, targetIndex: number) => {
-          this.currentIndex = targetIndex;
-          if (targetIndex !== 1) {
+        .onChange((index: number) => {
+          this.currentIndex = index;
+          if (index !== 1) {
             this.exitFunctionSearch();
           }
         })
