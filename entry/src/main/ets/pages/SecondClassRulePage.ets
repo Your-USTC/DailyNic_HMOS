@@ -808,11 +808,12 @@ struct SecondClassRulePage {
       Scroll() {
         Column() {
           if (this.blocks.length === 0) {
-            Text('未添加条件：将匹配所有未报名且未结束的项目')
+            Text('未添加条件，将匹配所有未报名且未结束的项目')
               .fontSize(13)
               .fontColor($r('app.color.transparent_text'))
-              .width('100%')
+              .width('90%')
               .margin({ bottom: 8 })
+              .textAlign(TextAlign.Center)
           }
           ForEach(this.blocks, (block: RuleBlockDraft) => {
             this.blockCard(block)
