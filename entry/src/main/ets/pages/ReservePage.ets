@@ -1,7 +1,8 @@
 import BackgroundImage, { presetColor } from '../utils/BgImageManager';
 import { CasSession, SyncError, SyncErrorKind } from '../utils/sync/CasSession';
-import { ReserveApiError, ReserveClient, ReserveOutcomeUnknownError } from '../utils/reserve/ReserveClient';
-import { IcMember, IcReservation, IcRoom, RESERVE_KINDS, ResvPayload } from '../utils/reserve/ReserveTypes';
+import { FallbackRequest, FallbackResult } from '../utils/sync/SyncTypes';
+import { IC_ORIGIN, ReserveApiError, ReserveClient, ReserveOutcomeUnknownError } from '../utils/reserve/ReserveClient';
+import { IcMember, IcProfileStats, IcReservation, IcRoom, RESERVE_KINDS, ResvPayload } from '../utils/reserve/ReserveTypes';
 import {
   BOOKING_STEP_MINUTES,
   buildResvPayload,
@@ -18,6 +19,8 @@ import {
   isRoomClosed,
   MAX_MEMO_CODE_POINTS,
   pickMember,
+  RecordField,
+  recordFields,
   ReservationGroup,
   reservationKey,
   reservationRelation,
@@ -107,7 +110,7 @@ function describeError(error: Error, fallback: string): string {
   }
   if (error instanceof SyncError) {
     if (error.kind === SyncErrorKind.Challenge) {
-      return '登录需要验证码：请先前往网页版完成一次登录验证';
+      return '登录需要验证码：请在网页登录中完成验证后重试';
     }
     if (error.kind === SyncErrorKind.NeedLogin) {
       return `${error.message}（请先在设置中填写统一身份认证账号）`;
@@ -159,6 +162,17 @@ struct ReservePage {
   @State expandedKey: string = '';
   @State meAccNo: number = 0;
   @State meName: string = '';
+  @State meLogonName: string = '';
+  @State meCardNo: string = '';
+
+  @State profileOpen: boolean = false;
+  @State profileLoading: boolean = false;
+  @State profileError: string = '';
+  @State profileLoaded: boolean = false;
+  /** -1 表示服务端未给出计数 */
+  @State profileCount: number = -1;
+  @State profilePunishments: Object[] = [];
+  @State profileCredits: Object[] = [];
 
   @State showSheet: boolean = false;
   @State bookingRoom: IcRoom | null = null;
@@ -180,6 +194,7 @@ struct ReservePage {
   private cas: CasSession | null = null;
   private client: ReserveClient | null = null;
   private clientPending: Promise<ReserveClient> | null = null;
+  private challengePrompt: Promise<boolean> | null = null;
   private disposed: boolean = false;
   private roomsSeq: number = 0;
   private mineSeq: number = 0;
@@ -265,7 +280,7 @@ struct ReservePage {
       this.clientPending = null;
       throw new SyncError(SyncErrorKind.Cancelled, '页面已关闭');
     }
-    const client = new ReserveClient(cas);
+    const client = new ReserveClient(cas, () => this.handleChallenge());
     this.client = client;
     this.clientPending = null;
     return client;
@@ -273,6 +288,105 @@ struct ReservePage {
 
   private selectedDay(): number {
     return campusDayNumber(Date.now()) + this.dayOffset;
+  }
+
+  // ---------- 验证码兜底 ----------
+
+  /** CAS 要求验证码时只弹一次：网页完成登录后回填 Cookie，由客户端重试握手 */
+  private async handleChallenge(): Promise<boolean> {
+    if (this.challengePrompt !== null) {
+      return this.challengePrompt;
+    }
+    const pending = this.runChallengeFlow();
+    this.challengePrompt = pending;
+    try {
+      return await pending;
+    } finally {
+      this.challengePrompt = null;
+    }
+  }
+
+  private async runChallengeFlow(): Promise<boolean> {
+    if (this.disposed) {
+      return false;
+    }
+    const confirmed = await this.confirmChallenge();
+    if (!confirmed || this.disposed) {
+      return false;
+    }
+    const client = this.client;
+    if (client === null) {
+      return false;
+    }
+    let entryUrl = '';
+    try {
+      entryUrl = await client.loginAddress();
+    } catch (error) {
+      if (!this.disposed) {
+        this.toast(describeError(error as Error, '获取登录地址失败'), 2500);
+      }
+      return false;
+    }
+    const result = await this.openLoginFallback(entryUrl);
+    if (this.disposed) {
+      return false;
+    }
+    if (!result.ok) {
+      this.toast(result.detail !== undefined && result.detail !== '' ? result.detail : '网页登录未完成', 2500);
+      return false;
+    }
+    const cas = this.cas;
+    if (cas === null) {
+      return false;
+    }
+    await cas.importCookies(result.cookies ?? []);
+    return true;
+  }
+
+  private confirmChallenge(): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      this.getUIContext().showAlertDialog({
+        title: '登录需要验证码',
+        message: '统一身份认证要求输入验证码。可以打开网页登录一次，完成后会自动带回登录状态。',
+        autoCancel: true,
+        alignment: DialogAlignment.Center,
+        primaryButton: {
+          value: '取消',
+          action: () => resolve(false)
+        },
+        secondaryButton: {
+          value: '打开网页登录',
+          style: DialogButtonStyle.HIGHLIGHT,
+          action: () => resolve(true)
+        },
+        cancel: () => resolve(false)
+      });
+    });
+  }
+
+  /** 入口用服务端生成的 auth/address 地址；登录成功后落在站点根 hash 路由 */
+  private openLoginFallback(entryUrl: string): Promise<FallbackResult> {
+    const request: FallbackRequest = {
+      requestId: `reserve-login-${Date.now()}`,
+      kind: 'login',
+      entryUrl: entryUrl,
+      targetPrefix: `${IC_ORIGIN}/#`,
+      title: '研讨室：完成网页登录'
+    };
+    return new Promise<FallbackResult>((resolve) => {
+      this.pathStack.pushPath({
+        name: 'SyncFallback',
+        param: request,
+        onPop: (popInfo: PopInfo) => {
+          const result = popInfo.result;
+          if (result === undefined || result === null) {
+            resolve({ requestId: request.requestId, ok: false, detail: '网页登录未完成' });
+            return;
+          }
+          resolve(result as FallbackResult);
+        }
+      });
+    });
   }
 
   private currentKindId(): number {
@@ -285,6 +399,8 @@ struct ReservePage {
     if (account !== null) {
       this.meAccNo = account.accNo;
       this.meName = account.trueName;
+      this.meLogonName = account.logonName;
+      this.meCardNo = account.cardNo;
     }
   }
 
@@ -768,6 +884,46 @@ struct ReservePage {
     }
   }
 
+  // ---------- 身份与信用 ----------
+
+  private toggleProfile(): void {
+    this.profileOpen = !this.profileOpen;
+    if (this.profileOpen && !this.profileLoaded && !this.profileLoading) {
+      this.loadProfile();
+    }
+  }
+
+  private async loadProfile(): Promise<void> {
+    if (this.profileLoading) {
+      return;
+    }
+    this.profileLoading = true;
+    this.profileError = '';
+    try {
+      const client = await this.ensureClient();
+      const stats: IcProfileStats = await client.stats();
+      if (this.disposed) {
+        return;
+      }
+      this.profileCount = stats.activeCount === null ? -1 : stats.activeCount;
+      this.profilePunishments = stats.punishments;
+      this.profileCredits = stats.credits;
+      this.profileLoaded = true;
+      this.rememberAccount(client);
+    } catch (error) {
+      if (this.disposed) {
+        return;
+      }
+      this.profileError = describeError(error as Error, '查询身份与信用失败');
+    } finally {
+      this.profileLoading = false;
+    }
+  }
+
+  private profileCountText(): string {
+    return this.profileCount < 0 ? '—' : `${this.profileCount} 条`;
+  }
+
   // ---------- 我的预约 ----------
 
   private rowKey(row: IcReservation): string {
@@ -1197,6 +1353,141 @@ struct ReservePage {
     .borderRadius(16)
   }
 
+  private identityText(): string {
+    const parts: string[] = [];
+    if (this.meName !== '') {
+      parts.push(this.meName);
+    }
+    if (this.meLogonName !== '') {
+      parts.push(this.meLogonName);
+    }
+    if (this.meCardNo !== '') {
+      parts.push(`卡号 ${this.meCardNo}`);
+    }
+    return parts.length === 0 ? '身份信息未加载' : parts.join(' · ');
+  }
+
+  private profileSummary(): string {
+    if (!this.profileLoaded) {
+      return '查看未结束预约、违约与信用记录';
+    }
+    return `未结束 ${this.profileCountText()} · 违约/处罚 ${this.profilePunishments.length} 条`;
+  }
+
+  @Builder
+  recordBlock(item: Object, index: number) {
+    Column({ space: 3 }) {
+      Text(`#${index + 1}`)
+        .fontSize(11)
+        .fontColor($r('app.color.transparent_text'))
+      ForEach(recordFields(item), (field: RecordField) => {
+        Text(`${field.name}：${field.value}`)
+          .fontSize(12)
+          .fontColor($r('app.color.normal_text'))
+          .width('100%')
+      }, (field: RecordField) => field.name)
+    }
+    .width('100%')
+    .padding(10)
+    .alignItems(HorizontalAlign.Start)
+    .borderRadius(12)
+    .backgroundColor($r('app.color.list_item_count_background'))
+  }
+
+  @Builder
+  recordSection(title: string, items: Object[], emptyText: string) {
+    Column({ space: 6 }) {
+      Text(title)
+        .fontSize(13)
+        .fontColor($r('app.color.transparent_text'))
+        .width('100%')
+      if (items.length === 0) {
+        Text(emptyText)
+          .fontSize(12)
+          .fontColor($r('app.color.transparent_text'))
+          .width('100%')
+      } else {
+        ForEach(items, (item: Object, index: number) => {
+          this.recordBlock(item, index)
+        }, (item: Object, index: number) => `${index}`)
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  profileCard() {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Column({ space: 2 }) {
+          Text('身份与信用')
+            .fontSize(15)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.normal_text'))
+          Text(this.profileSummary())
+            .fontSize(12)
+            .fontColor($r('app.color.transparent_text'))
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        Text(this.profileOpen ? '收起' : '查看')
+          .fontSize(13)
+          .fontColor(this.accentColor())
+      }
+      .width('100%')
+      .onClick(() => this.toggleProfile())
+
+      if (this.profileOpen) {
+        if (this.profileLoading && !this.profileLoaded) {
+          Row({ space: 8 }) {
+            LoadingProgress()
+              .width(18)
+              .height(18)
+              .color(this.accentColor())
+            Text('正在读取身份与信用…')
+              .fontSize(12)
+              .fontColor($r('app.color.transparent_text'))
+          }
+          .width('100%')
+        } else if (this.profileError !== '') {
+          Column({ space: 8 }) {
+            Text(this.profileError)
+              .fontSize(12)
+              .fontColor($r('app.color.red'))
+              .width('100%')
+            Button('重试')
+              .fontSize(13)
+              .height(32)
+              .backgroundColor(this.accentColor())
+              .onClick(() => this.loadProfile())
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+        } else {
+          Text(this.identityText())
+            .fontSize(13)
+            .fontColor($r('app.color.normal_text'))
+            .width('100%')
+          Text(`未结束预约：${this.profileCountText()}`)
+            .fontSize(13)
+            .fontColor($r('app.color.normal_text'))
+            .width('100%')
+
+          this.recordSection('违约/处罚', this.profilePunishments, '暂无违约/处罚记录')
+          this.recordSection('信用明细（最近 10 条）', this.profileCredits, '暂无信用记录')
+        }
+      }
+    }
+    .width('100%')
+    .padding(14)
+    .alignItems(HorizontalAlign.Start)
+    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+    .backgroundBlurStyle(BackgroundImage.blurLevel)
+    .borderRadius(20)
+  }
+
   @Builder
   minePane() {
     Column({ space: 10 }) {
@@ -1225,6 +1516,8 @@ struct ReservePage {
       .borderRadius(20)
       .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
       .backgroundBlurStyle(BackgroundImage.blurLevel)
+
+      this.profileCard()
 
       Refresh({ refreshing: $$this.mineRefreshing }) {
         Column() {
@@ -1289,6 +1582,9 @@ struct ReservePage {
       .layoutWeight(1)
       .onRefreshing(() => {
         this.loadMine();
+        if (this.profileOpen && this.profileLoaded) {
+          this.loadProfile();
+        }
       })
     }
     .width('100%')

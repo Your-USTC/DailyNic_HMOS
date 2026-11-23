@@ -33,6 +33,15 @@ export interface IcAccount {
   accNo: number;
   cardNo: string;
   trueName: string;
+  /** 学号/登录名；服务端未返回时为空串 */
+  logonName: string;
+}
+
+/** 我的 Tab「身份与信用」面板的数据；计数缺失为 null，列表缺失为空 */
+export interface IcProfileStats {
+  activeCount: number | null;
+  punishments: Object[];
+  credits: Object[];
 }
 
 export interface IcResvRule {
@@ -121,6 +130,7 @@ interface RawAccount {
   accNo?: string | number;
   cardNo?: string | number;
   trueName?: string;
+  logonName?: string;
 }
 
 interface RawResvRule {
@@ -403,6 +413,24 @@ export function parseAccountInfo(data: Object | undefined | null): IcAccount {
   return {
     accNo: accNo,
     cardNo: typeof raw.cardNo === 'string' ? raw.cardNo : typeof raw.cardNo === 'number' ? `${raw.cardNo}` : '',
-    trueName: textOf(raw.trueName)
+    trueName: textOf(raw.trueName),
+    logonName: textOf(raw.logonName)
   };
+}
+
+/** reserve/count 的 data：可能是数字或数字字符串；其他形态按未知处理 */
+export function parseCountData(data: Object | number | string | undefined | null): number | null {
+  if (typeof data === 'number') {
+    return Number.isFinite(data) ? Math.trunc(data) : null;
+  }
+  if (typeof data === 'string' && data.trim() !== '') {
+    const value = Number(data);
+    return Number.isFinite(value) ? Math.trunc(value) : null;
+  }
+  return null;
+}
+
+/** punishInfo / creditRec 的 data：数组且每项为对象；null 视为空列表 */
+export function parseRecordList(data: Object | undefined | null, label: string): Object[] {
+  return objectList(data, `${label}格式异常`);
 }
