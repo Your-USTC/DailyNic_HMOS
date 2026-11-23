@@ -257,6 +257,45 @@ struct SecondClassRulePage {
     this.msgDialogController.open();
   }
 
+  /** 复制当前编辑中的规则：按值克隆子句后生成新规则并关闭弹窗，与课表/考试的复制按钮行为一致 */
+  private copyEditing(): void {
+    let source: SecondClassRule | null = null;
+    for (let i = 0; i < this.rules.length; i++) {
+      if (this.rules[i].id === this.editingId) {
+        source = this.rules[i];
+        break;
+      }
+    }
+    if (source === null) {
+      return;
+    }
+    const rule = source;
+    const clause = this.clauseOf(rule);
+    const copy: SecondClassClause = {};
+    if (clause.keywords !== undefined) {
+      copy.keywords = clause.keywords.slice();
+    }
+    if (clause.moduleKeys !== undefined) {
+      copy.moduleKeys = clause.moduleKeys.slice();
+    }
+    if (clause.withinDays !== undefined) {
+      copy.withinDays = clause.withinDays;
+    }
+    if (clause.statuses !== undefined) {
+      copy.statuses = clause.statuses.slice();
+    }
+    if (clause.weekWindows !== undefined) {
+      const windows: SecondClassWeekWindow[] = [];
+      for (let i = 0; i < clause.weekWindows.length; i++) {
+        const window = clause.weekWindows[i];
+        windows.push({ weekday: window.weekday, start: window.start, end: window.end });
+      }
+      copy.weekWindows = windows;
+    }
+    this.persist(this.rules.concat([SecondClassReminder.createRule(`${rule.name}_副本`, copy)]));
+    this.showEditor = false;
+  }
+
   private openNew(): void {
     this.editingId = '';
     this.keywordText = '';
@@ -493,6 +532,16 @@ struct SecondClassRulePage {
           .width(42)
           .height(42)
           .onClick(() => this.confirmDeleteEditing())
+
+          Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+            Image($r('app.media.copy'))
+              .width(24)
+              .height(24)
+              .draggable(false)
+          }
+          .width(42)
+          .height(42)
+          .onClick(() => this.copyEditing())
         }
 
         Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
@@ -524,9 +573,10 @@ struct SecondClassRulePage {
         Column() {
           Row() {
             Text('关键词：')
-            TextInput({ text: this.keywordText, placeholder: '标题或地点 用空格/逗号分隔' })
+            TextInput({ text: this.keywordText, placeholder: '标题或地点 空格/逗号分隔' })
               .layoutWeight(1)
               .textOverflow(TextOverflow.Ellipsis)
+              .cancelButton({ style: CancelButtonStyle.INPUT })
               .onChange((value: string) => {
                 this.keywordText = value;
               })
@@ -552,16 +602,34 @@ struct SecondClassRulePage {
 
           Column() {
             Row() {
-              Text('星期时段')
-                .layoutWeight(1)
-              Row() {
-                CheckboxGroup({ group: WEEKDAY_CHECKBOX_GROUP })
-                  .checkboxShape(CheckBoxShape.ROUNDED_SQUARE)
-                  .selectedColor(this.accentColor())
-                  .onChange((result: CheckboxGroupResult) => this.applyWeekdayGroup(result))
-                Text('全选')
+              Text('在每周')
+              CheckboxGroup({ group: WEEKDAY_CHECKBOX_GROUP })
+                .checkboxShape(CheckBoxShape.ROUNDED_SQUARE)
+                .selectedColor(this.accentColor())
+                .onChange((result: CheckboxGroupResult) => this.applyWeekdayGroup(result))
+              Text() {
+                Span('全选')
                   .fontSize(14)
+                Span(' 的')
               }
+              .layoutWeight(1)
+              Text(this.customStart)
+                .fontSize(14)
+                .fontColor(this.accentColor())
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .borderRadius(16)
+                .backgroundColor($r('app.color.list_item_count_background'))
+                .border({ width: 1, color: this.accentColor() })
+                .onClick(() => this.pickClock(true))
+              Text(' ~ ')
+              Text(this.customEnd)
+                .fontSize(14)
+                .fontColor(this.accentColor())
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .borderRadius(16)
+                .backgroundColor($r('app.color.list_item_count_background'))
+                .border({ width: 1, color: this.accentColor() })
+                .onClick(() => this.pickClock(false))
             }
             .width('100%')
             .margin({ bottom: 5 })
@@ -576,45 +644,10 @@ struct SecondClassRulePage {
                   Text(WEEKDAY_LABELS[day])
                     .fontSize(14)
                 }
-                .margin({ right: 16, bottom: 4 })
+                .margin({ right: 8, bottom: 4 })
               }, (day: number) => `${day}`)
             }
             .width('100%')
-
-            Row() {
-              Text('开始时间')
-                .layoutWeight(1)
-              Text(this.customStart)
-                .fontSize(14)
-                .fontColor(this.accentColor())
-                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                .borderRadius(16)
-                .backgroundColor($r('app.color.list_item_count_background'))
-                .border({ width: 1, color: this.accentColor() })
-                .onClick(() => this.pickClock(true))
-            }
-            .width('100%')
-            .margin({ top: 5, bottom: 5 })
-
-            Row() {
-              Text('结束时间')
-                .layoutWeight(1)
-              Text(this.customEnd)
-                .fontSize(14)
-                .fontColor(this.accentColor())
-                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                .borderRadius(16)
-                .backgroundColor($r('app.color.list_item_count_background'))
-                .border({ width: 1, color: this.accentColor() })
-                .onClick(() => this.pickClock(false))
-            }
-            .width('100%')
-            .margin({ bottom: 5 })
-
-            Text('两项均可留空；同时填写时需同时满足。只填星期时段时不限活动远近。')
-              .fontSize(12)
-              .fontColor($r('app.color.transparent_text'))
-              .width('100%')
           }
           .alignItems(HorizontalAlign.Start)
           .width('100%')
@@ -654,7 +687,7 @@ struct SecondClassRulePage {
                     Text(module.name)
                       .fontSize(14)
                   }
-                  .margin({ right: 16, bottom: 4 })
+                  .margin({ right: 8, bottom: 4 })
                 }, (module: SecondClassModule) => module.key)
               }
               .width('100%')
