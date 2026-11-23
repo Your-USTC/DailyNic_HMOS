@@ -34,6 +34,8 @@ const DESKTOP_UA =
 /** 只允许访问校内白名单站点；启动 URL 与重定向后的最终 URL 都要校验 */
 const ALLOWED_HOSTS: string[] = [
   CAS_HOST,
+  'passport.ustc.edu.cn',
+  'ic.lib.ustc.edu.cn',
   'jw.ustc.edu.cn',
   'opac.lib.ustc.edu.cn',
   'young.ustc.edu.cn',
@@ -279,6 +281,12 @@ export class CasSession {
     return retry;
   }
 
+  /** 仅确认 TGC 可用；service 取已注册的教务 SSO，不访问教务页面 */
+  async ensureCas(): Promise<void> {
+    this.throwIfCancelled();
+    await this.getTicket(EAMS_SERVICE);
+  }
+
   async ensureEams(): Promise<void> {
     this.throwIfCancelled();
     if (this.eamsReady) {
@@ -402,6 +410,25 @@ export class CasSession {
     } catch (error) {
       const err = error as BusinessError;
       console.warn(`写入 Cookie 失败(${err.code})`);
+    }
+  }
+
+  /**
+   * 只清某个站点的 Cookie，不动 TGC。RCP 的 deleteCookies 需要具体条目，
+   * 没有按域名整删的接口，这里按站点已知的分区根路径逐个删除。
+   */
+  async clearSiteCookies(domain: string): Promise<void> {
+    const repository = this.repository;
+    if (repository === null) {
+      return;
+    }
+    const paths: string[] = ['/', '/ic-web/', '/authcenter/'];
+    for (let i = 0; i < paths.length; i++) {
+      try {
+        await repository.deleteCookiesByUrl(new url.URL(`https://${domain}${paths[i]}`));
+      } catch (error) {
+        // 清不掉也继续，随后重新握手失败会暴露为会话错误
+      }
     }
   }
 
