@@ -2,7 +2,10 @@ import { rcp } from '@kit.RemoteCommunicationKit';
 import { url } from '@kit.ArkTS';
 
 import { CAS_HOST, CasSession, hostOf, SyncError, SyncErrorKind } from '../sync/CasSession';
-import { IcAccount, parseAccountInfo, ReserveProtocolError } from './ReserveTypes';
+import { IcAccount, IcMember, IcReservation, IcRoom, parseAccountInfo, parseMembers, parseReservations,
+  parseRooms, ReserveProtocolError } from './ReserveTypes';
+import { formatQueryDate, myReservations as filterMyReservations, ReservationQueryRange, reservationQueryRange,
+  RESV_MAX_PAGES, RESV_PAGE_GAP_MS, RESV_PAGE_SIZE, shouldStopPaging } from './ReserveLogic';
 
 /** 西区图书馆「学习空间预约」站点；https 已实测可用 */
 export const IC_HOST = 'ic.lib.ustc.edu.cn';
@@ -13,6 +16,19 @@ const IC_OK = 0;
 const IC_THROTTLE = 1;
 const IC_NOT_LOGIN = 300;
 const THROTTLE_RETRIES = 3;
+/** 我的预约查询的状态过滤，与网页端一致 */
+const RESV_NEED_STATUS = 8582;
+
+/** 业务码非 0 且已排除未登录/频繁：消息原样交给 UI，不改写服务端口径 */
+export class ReserveApiError extends Error {
+  readonly code: number;
+
+  constructor(code: number, message: string) {
+    super(message);
+    this.name = 'ReserveApiError';
+    this.code = code;
+  }
+}
 
 /** 统一信封：{code, message, data, count}，code=0 为成功 */
 interface IcEnvelope {
@@ -63,22 +79,55 @@ function isCasLoginPage(urlString: string): boolean {
   }
 }
 
+function protocolSyncError(error: Error): SyncError {
+  if (error instanceof ReserveProtocolError) {
+    return new SyncError(SyncErrorKind.Protocol, error.message);
+  }
+  return new SyncError(SyncErrorKind.Protocol,
+    error.message !== '' ? error.message : '学习空间数据格式异常');
+}
+
 function parseAccount(envelope: IcEnvelope): IcAccount {
   try {
     return parseAccountInfo(envelope.data);
   } catch (error) {
-    if (error instanceof ReserveProtocolError) {
-      throw new SyncError(SyncErrorKind.Protocol, error.message);
-    }
-    const detail = error as Error;
-    throw new SyncError(SyncErrorKind.Protocol,
-      typeof detail.message === 'string' ? detail.message : '学习空间账号信息格式异常');
+    throw protocolSyncError(error as Error);
   }
+}
+
+function parseRoomList(envelope: IcEnvelope): IcRoom[] {
+  try {
+    return parseRooms(envelope.data);
+  } catch (error) {
+    throw protocolSyncError(error as Error);
+  }
+}
+
+function parseMemberHits(envelope: IcEnvelope): IcMember[] {
+  try {
+    return parseMembers(envelope.data);
+  } catch (error) {
+    throw protocolSyncError(error as Error);
+  }
+}
+
+function parseReservationList(envelope: IcEnvelope): IcReservation[] {
+  try {
+    return parseReservations(envelope.data);
+  } catch (error) {
+    throw protocolSyncError(error as Error);
+  }
+}
+
+/** 分页终止用的总数；字段缺失或非数字按未知处理 */
+function totalOf(envelope: IcEnvelope): number | null {
+  const count = envelope.count;
+  return typeof count === 'number' && Number.isFinite(count) ? count : null;
 }
 
 /**
  * 学习空间预约站客户端：组合共享 CasSession，负责 ic-web 自己的 authcenter 握手
- * 与统一信封。房间/预约等业务接口在后续阶段接入。
+ * 与统一信封。本阶段接入只读接口（房间 / 成员 / 我的预约）。
  */
 export class ReserveClient {
   private readonly cas: CasSession;
@@ -92,6 +141,30 @@ export class ReserveClient {
   /** ensureIc 成功后的身份；未建立会话为 null */
   currentAccount(): IcAccount | null {
     return this.account;
+  }
+
+  /** 某天某室型的房间、预约规则与占用；labId 为空表示不按楼层过滤 */
+  async fetchRooms(kindId: number, day: number, labId: string = ''): Promise<IcRoom[]> {
+    const query = `sysKind=1&resvDates=${formatQueryDate(day)}&page=1&pageSize=100` +
+      `&kindIds=${kindId}&labId=${encodeURIComponent(labId)}`;
+    return parseRoomList(await this.icGet('reserve', query, '查询房间失败'));
+  }
+
+  /** 成员工号搜索；命中过滤与唯一性判断由 ReserveLogic.pickMember 负责 */
+  async searchMember(keyword: string): Promise<IcMember[]> {
+    const key = keyword.trim().toUpperCase();
+    const query = `key=${encodeURIComponent(key)}&page=1&pageNum=10`;
+    return parseMemberHits(await this.icGet('account/getMembers', query, '查询成员失败'));
+  }
+
+  /**
+   * 我的预约：按天范围翻页拉取，去重后只保留我发起的与我参与的。
+   * days 为 null 表示全部历史；onlyMine 为 true 时排除「参与」。
+   */
+  async myReservations(days: number | null, onlyMine: boolean = false): Promise<IcReservation[]> {
+    const account = await this.requireAccount();
+    const rows = await this.fetchReservationPages(reservationQueryRange(days));
+    return filterMyReservations(rows, account.accNo, !onlyMine);
   }
 
   /**
@@ -166,6 +239,56 @@ export class ReserveClient {
       throw new SyncError(SyncErrorKind.Session, `学习空间登录停留在 ${hostOf(finalUrl) || '未知地址'}`);
     }
     return false;
+  }
+
+  /** 幂等读：300 时清 ic Cookie 重登一次；其余非 0 抛业务错误，消息原样保留 */
+  private async icGet(path: string, query: string, failure: string): Promise<IcEnvelope> {
+    await this.ensureIc();
+    let envelope = await this.request(path, query);
+    if (envelope.code === IC_NOT_LOGIN) {
+      await this.cas.clearSiteCookies(IC_HOST);
+      this.icReady = false;
+      await this.ensureIc();
+      envelope = await this.request(path, query);
+      if (envelope.code === IC_NOT_LOGIN) {
+        throw new SyncError(SyncErrorKind.Session, `${failure}：登录态已失效，请重新登录`);
+      }
+    }
+    if (envelope.code !== IC_OK) {
+      throw new ReserveApiError(envelope.code, `${failure}：${envelopeMessage(envelope)}`);
+    }
+    return envelope;
+  }
+
+  private async requireAccount(): Promise<IcAccount> {
+    await this.ensureIc();
+    const account = this.account;
+    if (account === null) {
+      throw new SyncError(SyncErrorKind.Session, '学习空间身份未就绪');
+    }
+    return account;
+  }
+
+  /** 每页 100，页间 400ms；空页、已满 count 或不足一页时停止，超过 20 页视为读取上限 */
+  private async fetchReservationPages(range: ReservationQueryRange): Promise<IcReservation[]> {
+    const rows: IcReservation[] = [];
+    for (let page = 1; page <= RESV_MAX_PAGES; page++) {
+      if (page > 1) {
+        await sleep(RESV_PAGE_GAP_MS);
+      }
+      const query = `beginDate=${range.beginDate}&endDate=${range.endDate}` +
+        `&needStatus=${RESV_NEED_STATUS}&page=${page}&pageNum=${RESV_PAGE_SIZE}` +
+        `&orderKey=gmt_create&orderModel=desc`;
+      const envelope = await this.icGet('reserve/resvInfo', query, '查询预约失败');
+      const batch = parseReservationList(envelope);
+      for (let i = 0; i < batch.length; i++) {
+        rows.push(batch[i]);
+      }
+      if (shouldStopPaging(rows.length, totalOf(envelope), batch.length)) {
+        return rows;
+      }
+    }
+    throw new SyncError(SyncErrorKind.Protocol, '预约记录超过单次读取上限，未能完整查询');
   }
 
   /** ic-web GET 的统一信封；只对「请求频繁」退避，300 由调用方决定是否重登 */
