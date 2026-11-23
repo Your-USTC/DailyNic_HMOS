@@ -104,6 +104,11 @@
       "name": "SecondClassRulePage",
       "pageSourceFile": "src/main/ets/pages/SecondClassRulePage.ets",
       "buildFunction": "SecondClassRuleBuilder"
+    },
+    {
+      "name": "Reserve",
+      "pageSourceFile": "src/main/ets/pages/ReservePage.ets",
+      "buildFunction": "ReserveBuilder"
     }
   ]
 }

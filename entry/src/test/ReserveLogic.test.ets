@@ -15,6 +15,7 @@ import {
 } from '../main/ets/utils/reserve/ReserveTypes';
 import {
   BOOKING_STEP_MINUTES,
+  assertRoomTimes,
   busyBlocks,
   buildResvPayload,
   campusDayNumber,
@@ -23,6 +24,7 @@ import {
   dayNumberOfDate,
   dedupeReservations,
   formatClock,
+  formatCampusStamp,
   formatDate,
   formatQueryDate,
   formatSubmitTime,
@@ -39,7 +41,8 @@ import {
   ReserveBookingInput,
   shouldStopPaging,
   uniqueMembers,
-  validateBooking
+  validateBooking,
+  validateWindow
 } from '../main/ets/utils/reserve/ReserveLogic';
 
 /** 2026-11-20 */
@@ -297,6 +300,48 @@ export default function reserveLogicTest() {
     });
   });
 
+  describe('reserveWindow', () => {
+    it('checksOnlyTheTimeWindow', 0, () => {
+      const room = makeRoom([]);
+      // 主题为空、人数为 0 也不影响时段校验
+      expect(validateWindow(room, DAY_A, 600, 660, NOW_A) === null).assertTrue();
+      expect(validateWindow(room, DAY_A, 600, 600, NOW_A)).assertEqual('结束时间须晚于开始时间');
+      expect(validateWindow(room, DAY_A, 605, 665, NOW_A)).assertContain('10 分钟刻度');
+      expect(validateWindow(room, DAY_A, 480, 1330, NOW_A)).assertContain('超出开放时间');
+    });
+
+    it('rejectsPastAndConflictingWindows', 0, () => {
+      const busyRoom = makeRoom([busy('10:00', '11:00')]);
+      expect(validateWindow(busyRoom, DAY_A, 630, 690, NOW_A)).assertContain('与已有预约冲突');
+      expect(validateWindow(busyRoom, DAY_A, 660, 720, NOW_A) === null).assertTrue();
+      const nowInDay = Date.UTC(2026, 10, 20, 2, 30, 0);
+      expect(validateWindow(busyRoom, DAY_A, 600, 660, nowInDay)).assertContain('开始时间已过');
+    });
+
+    it('formatsStampsInUtc8', 0, () => {
+      // 2026-11-23T16:30Z = 2026-11-24 00:30 +8
+      expect(formatCampusStamp(Date.UTC(2026, 10, 23, 16, 30, 0))).assertEqual('2026-11-24 00:30');
+      expect(formatCampusStamp(Date.UTC(2026, 10, 20, 1, 5, 0))).assertEqual('2026-11-20 09:05');
+    });
+  });
+
+  describe('reserveRoomTimes', () => {
+    it('acceptsClosedRoomAndValidOccupancy', 0, () => {
+      assertRoomTimes(makeRoom([], '', ''));
+      assertRoomTimes(makeRoom([busy('2026-11-20T23:00:00', '2026-11-21T01:00:00')]));
+    });
+
+    it('rejectsMalformedOpenHours', 0, () => {
+      const message = errorMessage(() => assertRoomTimes(makeRoom([], '上午八点', '22:00')));
+      expect(message).assertContain('房间「101」时间数据异常');
+    });
+
+    it('rejectsMalformedOccupancyTime', 0, () => {
+      const message = errorMessage(() => assertRoomTimes(makeRoom([busy('九点', '10:00')])));
+      expect(message).assertContain('时间数据异常');
+    });
+  });
+
   describe('reservePayload', () => {
     it('dedupesMembersWithSelfFirst', 0, () => {
       expect(labels([])).assertEqual('');
@@ -463,14 +508,15 @@ export default function reserveLogicTest() {
       expect(shouldStopPaging(100, 250, 100)).assertFalse();
     });
 
-    it('allowsCancelOnlyForHostBeforeEnd', 0, () => {
+    it('allowsCancelOnlyForHostBeforeStart', 0, () => {
       const rows = parseRows([
         reservationRaw(1, 7, 1000, 2000, []),
         reservationRaw(2, 8, 1000, 2000, [7])
       ]);
-      expect(canCancel(rows[0], 7, 1500)).assertTrue();
-      expect(canCancel(rows[0], 7, 2000)).assertFalse();
-      expect(canCancel(rows[1], 7, 1500)).assertFalse();
+      expect(canCancel(rows[0], 7, 900)).assertTrue();
+      expect(canCancel(rows[0], 7, 1000)).assertFalse();
+      expect(canCancel(rows[0], 7, 1500)).assertFalse();
+      expect(canCancel(rows[1], 7, 900)).assertFalse();
     });
   });
 

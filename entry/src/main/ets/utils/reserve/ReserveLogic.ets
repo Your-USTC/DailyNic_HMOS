@@ -73,6 +73,14 @@ export function formatClock(minute: number): string {
   return `${pad2(Math.floor(clamped / 60))}:${pad2(clamped % 60)}`;
 }
 
+/** 毫秒时间戳按 UTC+8 格式化为 YYYY-MM-DD HH:mm，与设备时区无关 */
+export function formatCampusStamp(ms: number): string {
+  const shifted = ms + CAMPUS_OFFSET_MINUTES * MS_PER_MINUTE;
+  const day = Math.floor(shifted / MS_PER_DAY);
+  const minute = Math.floor((shifted - day * MS_PER_DAY) / MS_PER_MINUTE);
+  return `${formatDate(day)} ${formatClock(minute)}`;
+}
+
 /** 提交格式 YYYY-MM-DD HH:mm:00；分钟超过 1440 时顺延到次日 */
 export function formatSubmitTime(day: number, minute: number): string {
   const total = day * MINUTES_PER_DAY + minute;
@@ -201,6 +209,19 @@ export function freeBlocks(room: IcRoom, day: number, options?: FreeBlockOptions
   return blocks.filter((block: ReserveBlock) => block.end - block.begin >= minMinutes);
 }
 
+/**
+ * 加载时预演渲染所需的解析：时间格式异常在这里转成协议错误，
+ * 避免 build 里抛异常导致整页渲染失败。
+ */
+export function assertRoomTimes(room: IcRoom): void {
+  try {
+    roomHours(room);
+    busyBlocks(room, 0);
+  } catch (error) {
+    throw new ReserveProtocolError(`房间「${room.devName}」时间数据异常：${(error as Error).message}`);
+  }
+}
+
 export interface ReserveBookingInput {
   room: IcRoom;
   /** UTC+8 第几天 */
@@ -214,7 +235,7 @@ export interface ReserveBookingInput {
 }
 
 /** 按码点计数；Array.from 在 ArkTS 运行时按 UTF-16 单元拆分，不能用来数 emoji */
-function codePointLength(text: string): number {
+export function codePointLength(text: string): number {
   let count = 0;
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
@@ -249,40 +270,53 @@ export function uniqueMembers(selfAccNo: number, members: number[]): number[] {
 }
 
 /**
- * 提交前校验；通过返回 null，否则返回给 UI 的提示。
- * resvRule / minUser / maxUser 缺失时跳过对应规则，交给服务端报错，不与官方规则悄悄偏离。
+ * 只校验时段：开放区间、刻度、时长规则、过去时间与占用冲突。
+ * 表单的实时提示与提交前复核共用；未涉及主题/备注/人数。
  */
-export function validateBooking(input: ReserveBookingInput, nowMs: number = Date.now()): string | null {
-  const hours = roomHours(input.room);
+export function validateWindow(room: IcRoom, day: number, begin: number, end: number,
+  nowMs: number = Date.now()): string | null {
+  const hours = roomHours(room);
   if (hours === null) {
     return '该房间当天未开放，请换一间';
   }
-  const duration = input.end - input.begin;
+  const duration = end - begin;
   if (duration <= 0) {
     return '结束时间须晚于开始时间';
   }
-  if (input.begin % BOOKING_STEP_MINUTES !== 0 || input.end % BOOKING_STEP_MINUTES !== 0) {
+  if (begin % BOOKING_STEP_MINUTES !== 0 || end % BOOKING_STEP_MINUTES !== 0) {
     return `起止时间须在 ${BOOKING_STEP_MINUTES} 分钟刻度上`;
   }
-  const rule: IcResvRule = input.room.rule;
+  const rule: IcResvRule = room.rule;
   if (rule.minResvTime !== undefined && duration < rule.minResvTime) {
     return `单次最短 ${rule.minResvTime} 分钟`;
   }
   if (rule.maxResvTime !== undefined && duration > rule.maxResvTime) {
     return `单次最长 ${rule.maxResvTime} 分钟，当前 ${duration} 分钟`;
   }
-  if (input.begin < hours.start || input.end > hours.end) {
+  if (begin < hours.start || end > hours.end) {
     return `超出开放时间 ${formatClock(hours.start)}-${formatClock(hours.end)}`;
   }
   const today = campusDayNumber(nowMs);
-  if (input.day < today || (input.day === today && input.begin < campusMinuteOfDay(nowMs))) {
+  if (day < today || (day === today && begin < campusMinuteOfDay(nowMs))) {
     return '开始时间已过，请调整时段';
   }
-  const busy = busyBlocks(input.room, input.day);
+  const busy = busyBlocks(room, day);
   for (let i = 0; i < busy.length; i++) {
-    if (busy[i].begin < input.end && busy[i].end > input.begin) {
+    if (busy[i].begin < end && busy[i].end > begin) {
       return `与已有预约冲突：${busy[i].label}，请选择可用时段`;
     }
+  }
+  return null;
+}
+
+/**
+ * 提交前校验；通过返回 null，否则返回给 UI 的提示。
+ * resvRule / minUser / maxUser 缺失时跳过对应规则，交给服务端报错，不与官方规则悄悄偏离。
+ */
+export function validateBooking(input: ReserveBookingInput, nowMs: number = Date.now()): string | null {
+  const windowIssue = validateWindow(input.room, input.day, input.begin, input.end, nowMs);
+  if (windowIssue !== null) {
+    return windowIssue;
   }
   if (input.title.trim() === '') {
     return '主题必填';
@@ -470,7 +504,7 @@ export function groupReservations(rows: IcReservation[], nowMs: number = Date.no
   ];
 }
 
-/** 只允许取消我发起且尚未结束的预约 */
+/** 只允许取消我发起且尚未开始的预约；是否已过取消截止由服务端裁决 */
 export function canCancel(row: IcReservation, meAccNo: number, nowMs: number = Date.now()): boolean {
-  return reservationRelation(row, meAccNo) === ReservationRelation.Host && row.endTime > nowMs;
+  return reservationRelation(row, meAccNo) === ReservationRelation.Host && row.beginTime > nowMs;
 }

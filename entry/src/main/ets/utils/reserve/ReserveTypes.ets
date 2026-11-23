@@ -96,6 +96,11 @@ export interface IcReservation {
   devices: IcDevInfo[];
 }
 
+/** POST reserve/delete 的请求体：只认 uuid */
+export interface ResvCancelBody {
+  uuid: string;
+}
+
 /** POST reserve 的请求体，字段顺序与网页端一致 */
 export interface ResvPayload {
   sysKind: number;

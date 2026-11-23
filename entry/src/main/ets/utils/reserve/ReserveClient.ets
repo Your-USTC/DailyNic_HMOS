@@ -3,9 +3,9 @@ import { url } from '@kit.ArkTS';
 
 import { CAS_HOST, CasSession, hostOf, SyncError, SyncErrorKind } from '../sync/CasSession';
 import { IcAccount, IcMember, IcReservation, IcRoom, parseAccountInfo, parseMembers, parseReservations,
-  parseRooms, ReserveProtocolError } from './ReserveTypes';
+  parseRooms, ReserveProtocolError, ResvCancelBody, ResvPayload } from './ReserveTypes';
 import { formatQueryDate, myReservations as filterMyReservations, ReservationQueryRange, reservationQueryRange,
-  RESV_MAX_PAGES, RESV_PAGE_GAP_MS, RESV_PAGE_SIZE, shouldStopPaging } from './ReserveLogic';
+  RESV_MAX_PAGES, RESV_PAGE_GAP_MS, RESV_PAGE_SIZE, shouldStopPaging, assertRoomTimes } from './ReserveLogic';
 
 /** 西区图书馆「学习空间预约」站点；https 已实测可用 */
 export const IC_HOST = 'ic.lib.ustc.edu.cn';
@@ -27,6 +27,14 @@ export class ReserveApiError extends Error {
     super(message);
     this.name = 'ReserveApiError';
     this.code = code;
+  }
+}
+
+/** 写请求已发出但网络中断/超时：服务端是否受理未知，页面须先刷新确认，不能自动重试 */
+export class ReserveOutcomeUnknownError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ReserveOutcomeUnknownError';
   }
 }
 
@@ -97,7 +105,11 @@ function parseAccount(envelope: IcEnvelope): IcAccount {
 
 function parseRoomList(envelope: IcEnvelope): IcRoom[] {
   try {
-    return parseRooms(envelope.data);
+    const rooms = parseRooms(envelope.data);
+    for (let i = 0; i < rooms.length; i++) {
+      assertRoomTimes(rooms[i]);
+    }
+    return rooms;
   } catch (error) {
     throw protocolSyncError(error as Error);
   }
@@ -127,7 +139,7 @@ function totalOf(envelope: IcEnvelope): number | null {
 
 /**
  * 学习空间预约站客户端：组合共享 CasSession，负责 ic-web 自己的 authcenter 握手
- * 与统一信封。本阶段接入只读接口（房间 / 成员 / 我的预约）。
+ * 与统一信封。房间 / 成员 / 我的预约只读，预约与取消为写接口。
  */
 export class ReserveClient {
   private readonly cas: CasSession;
@@ -165,6 +177,21 @@ export class ReserveClient {
     const account = await this.requireAccount();
     const rows = await this.fetchReservationPages(reservationQueryRange(days));
     return filterMyReservations(rows, account.accNo, !onlyMine);
+  }
+
+  /**
+   * 提交预约。网络错误若发生在请求发出后，抛 ReserveOutcomeUnknownError：
+   * 请求可能已被受理，页面须提示「结果未知」，先刷新我的预约再决定是否重提；
+   * 登录等发送前阶段的失败原样抛出。
+   */
+  async book(payload: ResvPayload): Promise<void> {
+    await this.icPostJson('reserve', JSON.stringify(payload), '提交预约失败');
+  }
+
+  /** 取消我发起的预约；body 只有 uuid，是否已过截止由服务端裁决 */
+  async cancel(uuid: string): Promise<void> {
+    const body: ResvCancelBody = { uuid: uuid };
+    await this.icPostJson('reserve/delete', JSON.stringify(body), '取消预约失败');
   }
 
   /**
@@ -243,21 +270,47 @@ export class ReserveClient {
 
   /** 幂等读：300 时清 ic Cookie 重登一次；其余非 0 抛业务错误，消息原样保留 */
   private async icGet(path: string, query: string, failure: string): Promise<IcEnvelope> {
+    return this.icSend(path, query, '', failure);
+  }
+
+  /** 写接口：与读共用 300 重登与频繁退避；网络错误不重试，直接交给调用方 */
+  private async icPostJson(path: string, body: string, failure: string): Promise<IcEnvelope> {
+    return this.icSend(path, '', body, failure);
+  }
+
+  private async icSend(path: string, query: string, body: string, failure: string): Promise<IcEnvelope> {
     await this.ensureIc();
-    let envelope = await this.request(path, query);
-    if (envelope.code === IC_NOT_LOGIN) {
-      await this.cas.clearSiteCookies(IC_HOST);
-      this.icReady = false;
-      await this.ensureIc();
-      envelope = await this.request(path, query);
+    // 只有写请求发出后的网络错误才是「结果未知」；登录阶段的失败按普通网络错误抛出
+    let dispatched = false;
+    try {
+      dispatched = body !== '';
+      let envelope = await this.sendEnvelope(path, query, body);
       if (envelope.code === IC_NOT_LOGIN) {
-        throw new SyncError(SyncErrorKind.Session, `${failure}：登录态已失效，请重新登录`);
+        await this.cas.clearSiteCookies(IC_HOST);
+        this.icReady = false;
+        dispatched = false;
+        await this.ensureIc();
+        dispatched = body !== '';
+        envelope = await this.sendEnvelope(path, query, body);
+        if (envelope.code === IC_NOT_LOGIN) {
+          throw new SyncError(SyncErrorKind.Session, `${failure}：登录态已失效，请重新登录`);
+        }
       }
+      if (envelope.code !== IC_OK) {
+        throw new ReserveApiError(envelope.code, `${failure}：${envelopeMessage(envelope)}`);
+      }
+      return envelope;
+    } catch (error) {
+      if (dispatched && error instanceof SyncError && error.kind === SyncErrorKind.Network) {
+        throw new ReserveOutcomeUnknownError(error.message);
+      }
+      throw error as Error;
     }
-    if (envelope.code !== IC_OK) {
-      throw new ReserveApiError(envelope.code, `${failure}：${envelopeMessage(envelope)}`);
-    }
-    return envelope;
+  }
+
+  /** body 为空走 GET；写请求遇到 300 说明未被受理，与读一样可重登后重试一次 */
+  private async sendEnvelope(path: string, query: string, body: string): Promise<IcEnvelope> {
+    return body === '' ? await this.request(path, query) : await this.requestPost(path, body);
   }
 
   private async requireAccount(): Promise<IcAccount> {
@@ -295,11 +348,28 @@ export class ReserveClient {
   private async request(path: string, query: string = '', throttle: number = 0): Promise<IcEnvelope> {
     const target = query === '' ? `${IC_API}/${path}` : `${IC_API}/${path}?${query}`;
     const response = await this.cas.fetch(target, { autoRedirect: false, timeoutMs: 20000 });
-    const envelope = envelopeOf(response);
+    return this.retryIfThrottled(path, '', query, envelopeOf(response), throttle);
+  }
+
+  /** POST JSON body；网络错误不做任何重试，避免重复预约 */
+  private async requestPost(path: string, body: string, throttle: number = 0): Promise<IcEnvelope> {
+    const response = await this.cas.fetch(`${IC_API}/${path}`, {
+      method: 'POST',
+      body: body,
+      contentType: 'application/json',
+      autoRedirect: false,
+      timeoutMs: 20000
+    });
+    return this.retryIfThrottled(path, body, '', envelopeOf(response), throttle);
+  }
+
+  /** 服务端明确回「请求频繁」说明请求未被受理，可以退避后重发，最多 3 次 */
+  private async retryIfThrottled(path: string, body: string, query: string, envelope: IcEnvelope,
+    throttle: number): Promise<IcEnvelope> {
     if (envelope.code === IC_THROTTLE && envelopeMessage(envelope).includes('频繁') &&
       throttle < THROTTLE_RETRIES) {
       await sleep(1500 * (throttle + 1));
-      return this.request(path, query, throttle + 1);
+      return body === '' ? this.request(path, query, throttle + 1) : this.requestPost(path, body, throttle + 1);
     }
     return envelope;
   }
