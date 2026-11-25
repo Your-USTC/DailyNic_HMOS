@@ -10,6 +10,7 @@ import { intervalLabelFor, intervalMsFor, intervalOptionsFor, setIntervalMsFor }
 import TgcStore from '../utils/sync/TgcStore';
 import { clearAllLoginState } from '../utils/sync/CookieBridge';
 import BackgroundImage, { presetColor } from '../utils/BgImageManager';
+import accountInfoProvider from '../utils/Encryption';
 import * as SecondClassReminder from '../utils/SecondClassReminder';
 import { SECOND_CLASS_REMIND_UPDATED_EVENT } from '../utils/SecondClassReminder';
 import { hostContext } from '../constants/BasicConstants';
@@ -29,6 +30,7 @@ function emptySourceStatus(): SourceStatus {
 @Component
 struct SyncSettings {
   @State autoSyncEnabled: boolean = false;
+  @State hasCredentials: boolean = false;
   @State scheduleOn: boolean = true;
   @State examOn: boolean = true;
   @State libraryOn: boolean = true;
@@ -66,6 +68,7 @@ struct SyncSettings {
 
   private reload(): void {
     this.autoSyncEnabled = UnifiedPreferences.getBoolSync(AUTO_SYNC_ENABLED_KEY, false);
+    this.refreshAccountState();
     this.scheduleOn = UnifiedPreferences.getBoolSync(AUTO_SYNC_SCHEDULE_KEY, true);
     this.examOn = UnifiedPreferences.getBoolSync(AUTO_SYNC_EXAM_KEY, true);
     this.libraryOn = UnifiedPreferences.getBoolSync(AUTO_SYNC_LIBRARY_KEY, true);
@@ -77,6 +80,16 @@ struct SyncSettings {
     this.refreshRemindRuleLabel();
     this.refreshStatuses();
     this.tgcSavedAt = TgcStore.savedAt();
+  }
+
+  /** 账号密码是自动更新的前提；被清空时同步把总开关关闭，避免留下无法工作的开启态 */
+  private refreshAccountState(): void {
+    this.hasCredentials = accountInfoProvider.getUID() !== '' && accountInfoProvider.getPassword() !== '';
+    if (!this.hasCredentials && this.autoSyncEnabled) {
+      this.autoSyncEnabled = false;
+      UnifiedPreferences.putSync(AUTO_SYNC_ENABLED_KEY, false);
+      AutoSyncManager.cancel();
+    }
   }
 
   private refreshStatuses(): void {
@@ -192,6 +205,9 @@ struct SyncSettings {
   }
 
   private masterDesc(): string {
+    if (!this.hasCredentials) {
+      return '请先在设置页的 \udb81\udc9b 处填写统一身份认证账号才能继续';
+    }
     if (!this.autoSyncEnabled) {
       return '已关闭，冷启动不会发起任何自动更新请求';
     }
@@ -323,6 +339,7 @@ struct SyncSettings {
               title: '启动时自动更新',
               desc: this.masterDesc(),
               isOn: this.autoSyncEnabled,
+              toggleEnabled: this.hasCredentials,
               accentColor: this.accentColor(),
               onToggle: (value: boolean) => {
                 this.autoSyncEnabled = value;
@@ -566,7 +583,10 @@ struct SyncSettings {
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
     })
-    .onShown(() => this.refreshRemindRuleLabel())
+    .onShown(() => {
+      this.refreshRemindRuleLabel();
+      this.refreshAccountState();
+    })
   }
 }
 
@@ -575,6 +595,7 @@ struct SyncToggleRow {
   @Prop title: string = '';
   @Prop desc: string = '';
   @Prop isOn: boolean = false;
+  @Prop toggleEnabled: boolean = true;
   @Prop accentColor: string = '#4A90E2';
   onToggle: (value: boolean) => void = () => {
   };
@@ -588,7 +609,7 @@ struct SyncToggleRow {
         if (this.desc !== '') {
           Text(this.desc)
             .fontSize(12)
-            .fontColor($r('app.color.transparent_text'))
+            .fontColor(this.toggleEnabled ? $r('app.color.transparent_text') : $r('app.color.red'))
         }
       }
       .alignItems(HorizontalAlign.Start)
@@ -596,6 +617,7 @@ struct SyncToggleRow {
 
       Toggle({ type: ToggleType.Switch, isOn: this.isOn })
         .selectedColor(this.accentColor)
+        .enabled(this.toggleEnabled)
         .onChange((value: boolean) => this.onToggle(value))
     }
     .width('100%')

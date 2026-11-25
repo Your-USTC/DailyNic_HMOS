@@ -31,6 +31,7 @@ import {
   validateBooking,
   validateWindow
 } from '../utils/reserve/ReserveLogic';
+import { SegmentButton, SegmentButtonOptions, SegmentButtonTextItem } from '@kit.ArkUI';
 
 /** 分段按钮的短名，完整名称见 RESERVE_KINDS */
 const KIND_SHORT: string[] = ['小型', '中型', '云面试'];
@@ -131,7 +132,7 @@ export function ReserveBuilder(name: string, param?: Object) {
 }
 
 /**
- * 西图研讨室预约（设计 §6）：房间分布与我的预约两个 Tab，
+ * 西图研讨室预约（设计 §6）：房间分布、我的预约、身份与信用三个 Tab，
  * 预约表单为半模态。会话随页面创建/关闭，Cookie 走共享仓库。
  */
 @Entry
@@ -140,6 +141,16 @@ struct ReservePage {
   pathStack: NavPathStack = new NavPathStack();
 
   @State selectedTab: number = 0;
+  /** 分段按钮选中项，与 selectedTab 同步 */
+  @State tabIndexes: number[] = [0];
+  /** 页签分段按钮配置，颜色在 syncTabOptions 中按主题填充 */
+  @State tabOptions: SegmentButtonOptions = SegmentButtonOptions.tab({
+    buttons: [
+      { text: '预约房间' },
+      { text: '我的预约' },
+      { text: '身份与信用' }
+    ] as [SegmentButtonTextItem, SegmentButtonTextItem, SegmentButtonTextItem]
+  });
   @State nowMs: number = Date.now();
 
   @State dayOffset: number = 0;
@@ -149,14 +160,12 @@ struct ReservePage {
   @State roomsDay: number = campusDayNumber();
   @State roomsKindId: number = RESERVE_KINDS[0].id;
   @State roomsLoading: boolean = false;
-  @State roomsRefreshing: boolean = false;
   @State roomsError: string = '';
 
   @State nearOnly: boolean = true;
   @State onlyMine: boolean = false;
   @State myRows: IcReservation[] = [];
   @State mineLoading: boolean = false;
-  @State mineRefreshing: boolean = false;
   @State mineError: string = '';
   @State mineLoaded: boolean = false;
   @State expandedKey: string = '';
@@ -165,7 +174,6 @@ struct ReservePage {
   @State meLogonName: string = '';
   @State meCardNo: string = '';
 
-  @State profileOpen: boolean = false;
   @State profileLoading: boolean = false;
   @State profileError: string = '';
   @State profileLoaded: boolean = false;
@@ -203,6 +211,7 @@ struct ReservePage {
   aboutToAppear(): void {
     this.disposed = false;
     this.nowMs = Date.now();
+    this.syncTabOptions();
     this.loadRooms(false);
     this.ticker = setInterval(() => {
       this.nowMs = Date.now();
@@ -404,7 +413,7 @@ struct ReservePage {
     }
   }
 
-  /** refreshing 为 true 时保留旧列表（下拉刷新）；切换日期/室型则清空，避免拿旧数据误开表单 */
+  /** refreshing 为 true 时保留旧列表；切换日期/室型则清空，避免拿旧数据误开表单 */
   private async loadRooms(refreshing: boolean): Promise<void> {
     const seq = ++this.roomsSeq;
     const day = this.selectedDay();
@@ -434,7 +443,6 @@ struct ReservePage {
     } finally {
       if (seq === this.roomsSeq) {
         this.roomsLoading = false;
-        this.roomsRefreshing = false;
       }
     }
   }
@@ -462,7 +470,6 @@ struct ReservePage {
     } finally {
       if (seq === this.mineSeq) {
         this.mineLoading = false;
-        this.mineRefreshing = false;
       }
     }
   }
@@ -472,8 +479,11 @@ struct ReservePage {
       return;
     }
     this.selectedTab = index;
+    this.tabIndexes = [index];
     if (index === 1 && !this.mineLoaded && !this.mineLoading) {
       this.loadMine();
+    } else if (index === 2 && !this.profileLoaded && !this.profileLoading) {
+      this.loadProfile();
     }
   }
 
@@ -499,6 +509,17 @@ struct ReservePage {
     }
     this.nearOnly = onlyNear;
     this.loadMine();
+  }
+
+  /** 标题栏刷新只作用于当前 Tab */
+  private refreshCurrentPane(): void {
+    if (this.selectedTab === 0) {
+      this.loadRooms(true);
+    } else if (this.selectedTab === 1) {
+      this.loadMine();
+    } else {
+      this.loadProfile();
+    }
   }
 
   // ---------- 房间显示 ----------
@@ -886,13 +907,6 @@ struct ReservePage {
 
   // ---------- 身份与信用 ----------
 
-  private toggleProfile(): void {
-    this.profileOpen = !this.profileOpen;
-    if (this.profileOpen && !this.profileLoaded && !this.profileLoading) {
-      this.loadProfile();
-    }
-  }
-
   private async loadProfile(): Promise<void> {
     if (this.profileLoading) {
       return;
@@ -1031,23 +1045,18 @@ struct ReservePage {
 
   // ---------- UI ----------
 
-  @Builder
-  paneTab(title: string, index: number) {
-    Column({ space: 4 }) {
-      Text(title)
-        .fontSize(15)
-        .fontWeight(this.selectedTab === index ? FontWeight.Bold : FontWeight.Normal)
-        .fontColor(this.selectedTab === index ? this.accentColor() : $r('app.color.transparent_text'))
-      Row()
-        .width(24)
-        .height(3)
-        .borderRadius(2)
-        .backgroundColor(this.selectedTab === index ? this.accentColor() : Color.Transparent)
+  /** 分段按钮的颜色存在 options 里，不能随 build 动态计算，进入页面时按当前主题填充 */
+  private syncTabOptions(): void {
+    const accent = this.accentColor();
+    const blur = BackgroundImage.blurLevel;
+    this.tabOptions.fontColor = $r('app.color.transparent_text');
+    this.tabOptions.selectedFontColor = Color.White;
+    this.tabOptions.selectedFontWeight = FontWeight.Bold;
+    this.tabOptions.backgroundColor = blur === undefined ? $r('app.color.grid_background') : '#33888888';
+    this.tabOptions.selectedBackgroundColor = accent;
+    if (blur !== undefined) {
+      this.tabOptions.backgroundBlurStyle = blur;
     }
-    .layoutWeight(1)
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .onClick(() => this.selectTab(index))
   }
 
   @Builder
@@ -1187,10 +1196,6 @@ struct ReservePage {
               .height(18)
               .color(this.accentColor())
           }
-          Text('刷新')
-            .fontSize(13)
-            .fontColor(this.accentColor())
-            .onClick(() => this.loadRooms(true))
         }
         .width('100%')
 
@@ -1207,65 +1212,59 @@ struct ReservePage {
       .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
       .backgroundBlurStyle(BackgroundImage.blurLevel)
 
-      Refresh({ refreshing: $$this.roomsRefreshing }) {
-        Column() {
-          if (this.roomsError !== '') {
-            Column({ space: 10 }) {
-              Text(this.roomsError)
-                .fontSize(14)
-                .fontColor($r('app.color.transparent_text'))
-                .textAlign(TextAlign.Center)
-              Button('重试')
-                .fontSize(14)
-                .height(34)
-                .backgroundColor(this.accentColor())
-                .onClick(() => this.loadRooms(false))
-            }
-            .width('100%')
-            .height('100%')
-            .justifyContent(FlexAlign.Center)
-          } else if (this.roomsLoading && this.rooms.length === 0) {
-            Column() {
-              LoadingProgress()
-                .width(40)
-                .height(40)
-                .color(this.accentColor())
-            }
-            .width('100%')
-            .height('100%')
-            .justifyContent(FlexAlign.Center)
-          } else if (this.rooms.length === 0) {
-            Column() {
-              Text('该室型暂无房间数据')
-                .fontSize(14)
-                .fontColor($r('app.color.transparent_text'))
-            }
-            .width('100%')
-            .height('100%')
-            .justifyContent(FlexAlign.Center)
-          } else {
-            List({ space: 10 }) {
-              ForEach(this.rooms, (room: IcRoom) => {
-                ListItem() {
-                  this.roomCard(room)
-                }
-              }, (room: IcRoom) => `${room.devId}`)
-            }
-            .width('100%')
-            .height('100%')
-            .scrollBar(BarState.Auto)
-            .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
-            .contentEndOffset(12)
-            .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+      Column() {
+        if (this.roomsError !== '') {
+          Column({ space: 10 }) {
+            Text(this.roomsError)
+              .fontSize(14)
+              .fontColor($r('app.color.transparent_text'))
+              .textAlign(TextAlign.Center)
+            Button('重试')
+              .fontSize(14)
+              .height(34)
+              .backgroundColor(this.accentColor())
+              .onClick(() => this.loadRooms(false))
           }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+        } else if (this.roomsLoading && this.rooms.length === 0) {
+          Column() {
+            LoadingProgress()
+              .width(40)
+              .height(40)
+              .color(this.accentColor())
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+        } else if (this.rooms.length === 0) {
+          Column() {
+            Text('该室型暂无房间数据')
+              .fontSize(14)
+              .fontColor($r('app.color.transparent_text'))
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+        } else {
+          List({ space: 10 }) {
+            ForEach(this.rooms, (room: IcRoom) => {
+              ListItem() {
+                this.roomCard(room)
+              }
+            }, (room: IcRoom) => `${room.devId}`)
+          }
+          .width('100%')
+          .height('100%')
+          .scrollBar(BarState.Auto)
+          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
+          .contentEndOffset(12)
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
         }
-        .width('100%')
-        .height('100%')
       }
+      .width('100%')
       .layoutWeight(1)
-      .onRefreshing(() => {
-        this.loadRooms(true);
-      })
     }
     .width('100%')
     .height('100%')
@@ -1367,13 +1366,6 @@ struct ReservePage {
     return parts.length === 0 ? '身份信息未加载' : parts.join(' · ');
   }
 
-  private profileSummary(): string {
-    if (!this.profileLoaded) {
-      return '查看未结束预约、违约与信用记录';
-    }
-    return `未结束 ${this.profileCountText()} · 违约/处罚 ${this.profilePunishments.length} 条`;
-  }
-
   @Builder
   recordBlock(item: Object, index: number) {
     Column({ space: 3 }) {
@@ -1417,75 +1409,74 @@ struct ReservePage {
   }
 
   @Builder
-  profileCard() {
-    Column({ space: 8 }) {
-      Row({ space: 8 }) {
-        Column({ space: 2 }) {
-          Text('身份与信用')
-            .fontSize(15)
-            .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.normal_text'))
-          Text(this.profileSummary())
-            .fontSize(12)
-            .fontColor($r('app.color.transparent_text'))
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-
-        Text(this.profileOpen ? '收起' : '查看')
+  profilePane() {
+    Column({ space: 10 }) {
+      Column({ space: 4 }) {
+        Text(this.identityText())
+          .fontSize(14)
+          .fontColor($r('app.color.normal_text'))
+          .width('100%')
+        Text(`未结束预约：${this.profileCountText()}`)
           .fontSize(13)
-          .fontColor(this.accentColor())
+          .fontColor($r('app.color.transparent_text'))
+          .width('100%')
       }
       .width('100%')
-      .onClick(() => this.toggleProfile())
+      .padding(14)
+      .alignItems(HorizontalAlign.Start)
+      .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+      .backgroundBlurStyle(BackgroundImage.blurLevel)
+      .borderRadius(16)
 
-      if (this.profileOpen) {
-        if (this.profileLoading && !this.profileLoaded) {
-          Row({ space: 8 }) {
-            LoadingProgress()
-              .width(18)
-              .height(18)
-              .color(this.accentColor())
-            Text('正在读取身份与信用…')
-              .fontSize(12)
-              .fontColor($r('app.color.transparent_text'))
-          }
-          .width('100%')
-        } else if (this.profileError !== '') {
-          Column({ space: 8 }) {
-            Text(this.profileError)
-              .fontSize(12)
-              .fontColor($r('app.color.red'))
-              .width('100%')
-            Button('重试')
-              .fontSize(13)
-              .height(32)
-              .backgroundColor(this.accentColor())
-              .onClick(() => this.loadProfile())
-          }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start)
-        } else {
-          Text(this.identityText())
-            .fontSize(13)
-            .fontColor($r('app.color.normal_text'))
-            .width('100%')
-          Text(`未结束预约：${this.profileCountText()}`)
-            .fontSize(13)
-            .fontColor($r('app.color.normal_text'))
-            .width('100%')
-
-          this.recordSection('违约/处罚', this.profilePunishments, '暂无违约/处罚记录')
-          this.recordSection('信用明细（最近 10 条）', this.profileCredits, '暂无信用记录')
+      if (this.profileLoading && !this.profileLoaded) {
+        Column() {
+          LoadingProgress()
+            .width(40)
+            .height(40)
+            .color(this.accentColor())
         }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else if (this.profileError !== '') {
+        Column({ space: 10 }) {
+          Text(this.profileError)
+            .fontSize(14)
+            .fontColor($r('app.color.transparent_text'))
+            .textAlign(TextAlign.Center)
+          Button('重试')
+            .fontSize(14)
+            .height(34)
+            .backgroundColor(this.accentColor())
+            .onClick(() => this.loadProfile())
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else {
+        Scroll() {
+          Column({ space: 14 }) {
+            this.recordSection('违约/处罚', this.profilePunishments, '暂无违约/处罚记录')
+            this.recordSection('信用明细（最近 10 条）', this.profileCredits, '暂无信用记录')
+          }
+          .width('100%')
+          .padding({ left: 14, right: 14, top: 14, bottom: 16 })
+          .alignItems(HorizontalAlign.Start)
+          .backgroundColor(
+            BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+          .backgroundBlurStyle(BackgroundImage.blurLevel)
+          .borderRadius(16)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .scrollBar(BarState.Auto)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
+        .align(Alignment.Top)
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
       }
     }
     .width('100%')
-    .padding(14)
-    .alignItems(HorizontalAlign.Start)
-    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
-    .backgroundBlurStyle(BackgroundImage.blurLevel)
-    .borderRadius(20)
+    .height('100%')
   }
 
   @Builder
@@ -1517,75 +1508,64 @@ struct ReservePage {
       .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
       .backgroundBlurStyle(BackgroundImage.blurLevel)
 
-      this.profileCard()
-
-      Refresh({ refreshing: $$this.mineRefreshing }) {
-        Column() {
-          if (this.mineError !== '') {
-            Column({ space: 10 }) {
-              Text(this.mineError)
-                .fontSize(14)
-                .fontColor($r('app.color.transparent_text'))
-                .textAlign(TextAlign.Center)
-              Button('重试')
-                .fontSize(14)
-                .height(34)
-                .backgroundColor(this.accentColor())
-                .onClick(() => this.loadMine())
-            }
-            .width('100%')
-            .height('100%')
-            .justifyContent(FlexAlign.Center)
-          } else if (this.mineLoading && this.myRows.length === 0) {
-            Column() {
-              LoadingProgress()
-                .width(40)
-                .height(40)
-                .color(this.accentColor())
-            }
-            .width('100%')
-            .height('100%')
-            .justifyContent(FlexAlign.Center)
-          } else if (this.myRows.length === 0) {
-            Column() {
-              Text(this.nearOnly ? '近 7 天没有预约记录' : '还没有预约记录')
-                .fontSize(14)
-                .fontColor($r('app.color.transparent_text'))
-            }
-            .width('100%')
-            .height('100%')
-            .justifyContent(FlexAlign.Center)
-          } else {
-            List({ space: 10 }) {
-              ForEach(this.visibleGroups(), (group: ReservationGroup) => {
-                ListItemGroup({ header: this.phaseHeader(group), space: 10 }) {
-                  ForEach(group.rows, (row: IcReservation) => {
-                    ListItem() {
-                      this.reservationCard(row)
-                    }
-                  }, (row: IcReservation) => this.rowKey(row))
-                }
-              }, (group: ReservationGroup) => group.phase)
-            }
-            .width('100%')
-            .height('100%')
-            .sticky(StickyStyle.Header)
-            .scrollBar(BarState.Auto)
-            .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
-            .contentEndOffset(12)
-            .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+      Column() {
+        if (this.mineError !== '') {
+          Column({ space: 10 }) {
+            Text(this.mineError)
+              .fontSize(14)
+              .fontColor($r('app.color.transparent_text'))
+              .textAlign(TextAlign.Center)
+            Button('重试')
+              .fontSize(14)
+              .height(34)
+              .backgroundColor(this.accentColor())
+              .onClick(() => this.loadMine())
           }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+        } else if (this.mineLoading && this.myRows.length === 0) {
+          Column() {
+            LoadingProgress()
+              .width(40)
+              .height(40)
+              .color(this.accentColor())
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+        } else if (this.myRows.length === 0) {
+          Column() {
+            Text(this.nearOnly ? '近 7 天没有预约记录' : '还没有预约记录')
+              .fontSize(14)
+              .fontColor($r('app.color.transparent_text'))
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+        } else {
+          List({ space: 10 }) {
+            ForEach(this.visibleGroups(), (group: ReservationGroup) => {
+              ListItemGroup({ header: this.phaseHeader(group), space: 10 }) {
+                ForEach(group.rows, (row: IcReservation) => {
+                  ListItem() {
+                    this.reservationCard(row)
+                  }
+                }, (row: IcReservation) => this.rowKey(row))
+              }
+            }, (group: ReservationGroup) => group.phase)
+          }
+          .width('100%')
+          .height('100%')
+          .sticky(StickyStyle.Header)
+          .scrollBar(BarState.Auto)
+          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
+          .contentEndOffset(12)
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
         }
-        .width('100%')
-        .height('100%')
       }
+      .width('100%')
       .layoutWeight(1)
-      .onRefreshing(() => {
-        this.loadMine();
-        if (this.profileOpen && this.profileLoaded) {
-          this.loadProfile();
-        }
-      })
     }
     .width('100%')
     .height('100%')
@@ -1802,25 +1782,34 @@ struct ReservePage {
     .padding({ left: 16, right: 16, top: 16, bottom: 8 })
   }
 
+  menuItems: Array<NavigationMenuItem> = [
+    {
+      value: $r('app.string.refresh'),
+      icon: $r('app.media.refresh'),
+      action: () => this.refreshCurrentPane()
+    }
+  ];
+
   build() {
     NavDestination() {
       Column({ space: 10 }) {
-        Row() {
-          this.paneTab('预约房间', 0)
-          this.paneTab('我的预约', 1)
+        SegmentButton({
+          options: this.tabOptions,
+          selectedIndexes: $tabIndexes,
+          onItemClicked: (index: number) => this.selectTab(index)
+        })
+
+        Column() {
+          if (this.selectedTab === 0) {
+            this.roomsPane()
+          } else if (this.selectedTab === 1) {
+            this.minePane()
+          } else {
+            this.profilePane()
+          }
         }
         .width('100%')
-        .height(44)
-        .padding({ left: 8, right: 8 })
-        .borderRadius(20)
-        .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
-        .backgroundBlurStyle(BackgroundImage.blurLevel)
-
-        if (this.selectedTab === 0) {
-          this.roomsPane()
-        } else {
-          this.minePane()
-        }
+        .layoutWeight(1)
       }
       .padding({ left: 12, right: 12, top: 10 })
       .width('100%')
@@ -1841,6 +1830,7 @@ struct ReservePage {
     })
     .backButtonIcon($r('app.media.close'))
     .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
+    .menus(this.menuItems)
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
     })
