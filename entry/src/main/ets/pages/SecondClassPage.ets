@@ -218,6 +218,11 @@ struct SecondClassPage {
     return `${module.name} ${module.earned}`;
   }
 
+  /** 活动详情深链；登录态由功能页「青春科大」登录后留在 Web 存储里，这里直接打开 */
+  private projectUrl(activity: SecondClassActivity): string {
+    return `https://young.ustc.edu.cn/login/ustc-h5-product/pagesA/projectdt/projectdt?id=${encodeURIComponent(activity.id)}&come=active&status=26`;
+  }
+
   @Builder
   activityCard(activity: SecondClassActivity) {
     Column({ space: 3 }) {
@@ -262,6 +267,12 @@ struct SecondClassPage {
     .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
     .borderRadius(20)
+    .onClick(() => {
+      this.pathStack.pushPath({
+        name: 'SecondClassWeb',
+        param: { title: "项目详情", url: this.projectUrl(activity) } as SimpleLink
+      });
+    })
   }
 
   @Builder
