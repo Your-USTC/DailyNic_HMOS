@@ -14,6 +14,7 @@ import accountInfoProvider from '../utils/Encryption';
 import * as SecondClassReminder from '../utils/SecondClassReminder';
 import { SECOND_CLASS_REMIND_UPDATED_EVENT } from '../utils/SecondClassReminder';
 import { hostContext } from '../constants/BasicConstants';
+import PasswordDialog from '../view/PasswordDialog';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -52,6 +53,25 @@ struct SyncSettings {
   @State secondClassStatus: SourceStatus = emptySourceStatus();
   private alive: boolean = true;
   private pathStack: NavPathStack = new NavPathStack();
+
+  // 与设置页同一个账号弹窗，填入后无需退出本页
+  dialogController: CustomDialogController = new CustomDialogController({
+    builder: PasswordDialog({
+      isFromSetting: true
+    }),
+    autoCancel: false,
+    gridCount: 4,
+    // 保存、清空或取消关闭后都重新读一次凭据，避免删除账号后仍显示旧状态
+    onDidDisappear: () => this.refreshAccountState()
+  });
+
+  menuItems: Array<NavigationMenuItem> = [
+    {
+      value: '填写账号',
+      icon: $r('app.media.key_horizontal'),
+      action: () => this.dialogController.open()
+    }
+  ];
 
   aboutToAppear(): void {
     this.reload();
@@ -204,37 +224,31 @@ struct SyncSettings {
     return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
   }
 
-  private masterDesc(): string {
-    if (!this.hasCredentials) {
-      return '请先在设置页的 \udb81\udc9b 处填写统一身份认证账号才能继续';
-    }
-    if (!this.autoSyncEnabled) {
-      return '已关闭，冷启动不会发起任何自动更新请求';
-    }
-    return this.lastRunAt > 0 ? `上次运行：${this.formatTime(this.lastRunAt)}` : '尚未运行';
-  }
-
   private sourceDesc(id: SyncSourceId, enabled: boolean, status: SourceStatus): string {
     if (!enabled) {
-      return id === 'secondClass' ? '默认关闭，开启后同步第二课堂快照' : '已关闭，仍可手动导入';
+      return '已关闭';
     }
-    if (id === 'schedule' && UnifiedPreferences.getNumberSync(AUTO_SYNC_SEMESTER_KEY, 0) <= 0) {
-      return '未指定目标学期，课表不会自动更新';
-    }
-    if (status.state === 'running') {
+    if (this.running) {
       return '正在更新…';
     }
     if (status.state === 'failed') {
       return status.message !== '' ? `更新失败：${status.message}` : '更新失败';
     }
     if (status.state === 'need_login') {
-      return '账号或密码可能已变更，需要重新设置账号';
+      return status.message !== '' ? status.message : '需要重新登录统一身份认证账号';
     }
     if (status.state === 'need_fallback') {
-      return '等待在可见页面完成登录验证';
+      return status.message !== '' ? status.message : '等待手动页面完成登录验证';
     }
     if (status.state === 'interrupted') {
-      return '上次更新被中断';
+      return status.message !== '' ? status.message : '上次更新被中断';
+    }
+    if (status.state === 'skipped') {
+      return status.message !== '' ? status.message : '本次未更新';
+    }
+    // 学期是课表更新的前置配置，放在状态分支之后，避免盖掉失败/登录等更重要的信息
+    if (id === 'schedule' && UnifiedPreferences.getNumberSync(AUTO_SYNC_SEMESTER_KEY, 0) <= 0) {
+      return '未指定目标学期，课表不会自动更新';
     }
     if (status.lastSuccessAt <= 0) {
       return status.message !== '' ? status.message : '从未成功更新';
@@ -332,88 +346,80 @@ struct SyncSettings {
   build() {
     NavDestination() {
       Scroll() {
-        Column({ space: 12 }) {
-          // 总开关
+        Column({ space: 16 }) {
+          // 自动更新
           Column() {
-            SyncToggleRow({
-              title: '启动时自动更新',
-              desc: this.masterDesc(),
-              isOn: this.autoSyncEnabled,
-              toggleEnabled: this.hasCredentials,
-              accentColor: this.accentColor(),
-              onToggle: (value: boolean) => {
-                this.autoSyncEnabled = value;
-                UnifiedPreferences.putSync(AUTO_SYNC_ENABLED_KEY, value);
-                // 关闭总开关时终止在途同步，下次冷启动也不再触发
-                if (!value) {
-                  AutoSyncManager.cancel();
-                }
-              }
-            })
-          }
-          .width('100%')
-          .borderRadius(20)
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
-          .backgroundBlurStyle(BackgroundImage.blurLevel)
+            Row({ space: 5 }) {
+              Image($r('app.media.cloud_sync'))
+                .height(30);
+              Text('总开关')
+                .fontSize(20)
+                .fontWeight(FontWeight.Bold);
+              Divider()
+                .layoutWeight(1);
+              Toggle({ isOn: $$this.autoSyncEnabled, type: ToggleType.Switch })
+                .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
+                .enabled(this.hasCredentials)
+                .onChange((value: boolean) => {
+                  UnifiedPreferences.putSync(AUTO_SYNC_ENABLED_KEY, value);
+                  // 关闭总开关时终止在途同步，下次冷启动也不再触发
+                  if (!value) AutoSyncManager.cancel();
+                });
+            }
+            .width('100%')
+            .padding(10)
 
-          // 更新来源
-          Column() {
-            Text('更新来源')
-              .fontSize(13)
-              .fontColor($r('app.color.transparent_text'))
-              .width('100%')
-              .padding({ left: 16, right: 16, top: 12, bottom: 4 })
+            if (!this.hasCredentials) {
+              Text('请先在右上角或设置页的 \udb81\udc9b 处填写统一身份认证账号才能继续')
+                .fontSize(13)
+                .fontColor($r('app.color.red'))
+            }
 
             SyncToggleRow({
               title: '课表',
               desc: this.sourceDesc('schedule', this.scheduleOn, this.scheduleStatus),
               isOn: this.scheduleOn,
               accentColor: this.accentColor(),
+              toggleEnabled: this.autoSyncEnabled,
               onToggle: (value: boolean) => {
                 this.scheduleOn = value;
                 UnifiedPreferences.putSync(AUTO_SYNC_SCHEDULE_KEY, value);
               }
             })
-            Divider()
-              .strokeWidth('0.6vp')
-              .color($r('sys.color.comp_divider'))
-              .margin({ left: 16, right: 16 })
+            Divider().margin({ left: 16, right: 16 })
 
             SyncToggleRow({
               title: '考试',
               desc: this.sourceDesc('exam', this.examOn, this.examStatus),
               isOn: this.examOn,
               accentColor: this.accentColor(),
+              toggleEnabled: this.autoSyncEnabled,
               onToggle: (value: boolean) => {
                 this.examOn = value;
                 UnifiedPreferences.putSync(AUTO_SYNC_EXAM_KEY, value);
               }
             })
-            Divider()
-              .strokeWidth('0.6vp')
-              .color($r('sys.color.comp_divider'))
-              .margin({ left: 16, right: 16 })
+            Divider().margin({ left: 16, right: 16 })
 
             SyncToggleRow({
               title: '图书借阅',
               desc: this.sourceDesc('library', this.libraryOn, this.libraryStatus),
               isOn: this.libraryOn,
               accentColor: this.accentColor(),
+              toggleEnabled: this.autoSyncEnabled,
               onToggle: (value: boolean) => {
                 this.libraryOn = value;
                 UnifiedPreferences.putSync(AUTO_SYNC_LIBRARY_KEY, value);
               }
             })
-            Divider()
-              .strokeWidth('0.6vp')
-              .color($r('sys.color.comp_divider'))
-              .margin({ left: 16, right: 16 })
+            Divider().margin({ left: 16, right: 16 })
 
             SyncToggleRow({
               title: '第二课堂',
               desc: this.sourceDesc('secondClass', this.secondClassOn, this.secondClassStatus),
               isOn: this.secondClassOn,
               accentColor: this.accentColor(),
+              toggleEnabled: this.autoSyncEnabled,
               onToggle: (value: boolean) => {
                 this.secondClassOn = value;
                 UnifiedPreferences.putSync(AUTO_SYNC_SECOND_CLASS_KEY, value);
@@ -421,31 +427,15 @@ struct SyncSettings {
             })
           }
           .width('100%')
-          .borderRadius(20)
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
           .backgroundBlurStyle(BackgroundImage.blurLevel)
-
-          // 目标学期
-          Column() {
-            SyncSelectRow({
-              title: '目标学期',
-              value: this.semesterLabel,
-              desc: '课表只写入该学期；未指定时课表任务跳过',
-              onTap: () => this.pickSemester()
-            })
-          }
-          .width('100%')
-          .borderRadius(20)
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
-          .backgroundBlurStyle(BackgroundImage.blurLevel)
+          .borderRadius(23)
 
           // 更新间隔
           Column() {
-            Text('更新间隔')
-              .fontSize(13)
-              .fontColor($r('app.color.transparent_text'))
-              .width('100%')
-              .padding({ left: 16, right: 16, top: 12, bottom: 4 })
+            SyncSectionHeader({
+              title: '更新间隔',
+              icon: $r('app.media.history')
+            })
 
             SyncSelectRow({
               title: '课表',
@@ -453,10 +443,7 @@ struct SyncSettings {
               desc: '',
               onTap: () => this.pickInterval('schedule')
             })
-            Divider()
-              .strokeWidth('0.6vp')
-              .color($r('sys.color.comp_divider'))
-              .margin({ left: 16, right: 16 })
+            Divider().margin({ left: 16, right: 16 })
 
             SyncSelectRow({
               title: '考试',
@@ -464,10 +451,7 @@ struct SyncSettings {
               desc: '',
               onTap: () => this.pickInterval('exam')
             })
-            Divider()
-              .strokeWidth('0.6vp')
-              .color($r('sys.color.comp_divider'))
-              .margin({ left: 16, right: 16 })
+            Divider().margin({ left: 16, right: 16 })
 
             SyncSelectRow({
               title: '图书借阅',
@@ -475,10 +459,7 @@ struct SyncSettings {
               desc: '',
               onTap: () => this.pickInterval('library')
             })
-            Divider()
-              .strokeWidth('0.6vp')
-              .color($r('sys.color.comp_divider'))
-              .margin({ left: 16, right: 16 })
+            Divider().margin({ left: 16, right: 16 })
 
             SyncSelectRow({
               title: '第二课堂',
@@ -488,21 +469,26 @@ struct SyncSettings {
             })
           }
           .width('100%')
-          .borderRadius(20)
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
           .backgroundBlurStyle(BackgroundImage.blurLevel)
+          .borderRadius(23)
 
-          // 第二课堂：提醒与展示入口
           Column() {
-            Text('第二课堂')
-              .fontSize(13)
-              .fontColor($r('app.color.transparent_text'))
-              .width('100%')
-              .padding({ left: 16, right: 16, top: 12, bottom: 4 })
+            SyncSectionHeader({
+              title: '杂项',
+              icon: $r('app.media.ellipsis_circle')
+            })
+
+            SyncSelectRow({
+              title: '目标学期',
+              value: this.semesterLabel,
+              desc: '未指定时不会自动更新',
+              onTap: () => this.pickSemester()
+            })
+            Divider().margin({ left: 16, right: 16 })
 
             SyncToggleRow({
               title: '第二课堂提醒',
-              desc: '未报名项目命中规则时在首页提示。请注意，不会发送系统通知',
+              desc: '未报名项目命中规则时在首页提示，不会发送系统通知',
               isOn: this.secondClassRemind,
               accentColor: this.accentColor(),
               onToggle: (value: boolean) => {
@@ -516,28 +502,19 @@ struct SyncSettings {
                 this.notifyRemindChanged();
               }
             })
-            Divider()
-              .strokeWidth('0.6vp')
-              .color($r('sys.color.comp_divider'))
-              .margin({ left: 16, right: 16 })
+            Divider().margin({ left: 16, right: 16 })
 
             SyncSelectRow({
-              title: '提醒规则',
+              title: '二课提醒规则',
               value: this.remindRuleLabel,
-              desc: '按「时间 + 模块 + 关键词」自由组合，可添加多条；不筛选时只在详情页查看全部可报名项目',
+              desc: '无规则时全部显示',
               onTap: () => this.pathStack.pushPath({ name: 'SecondClassRulePage' })
             })
-          }
-          .width('100%')
-          .borderRadius(20)
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
-          .backgroundBlurStyle(BackgroundImage.blurLevel)
 
-          // 登录兜底
-          Column() {
+            Divider().margin({ left: 16, right: 16 })
             SyncToggleRow({
               title: '需要验证码时弹出页面手动登录',
-              desc: '仅在登录触发验证码或页面结构未确认时打开一次可见页面',
+              desc: '触发验证码或页面加载失败时打开网页手动登录',
               isOn: this.allowFallback,
               accentColor: this.accentColor(),
               onToggle: (value: boolean) => {
@@ -547,9 +524,8 @@ struct SyncSettings {
             })
           }
           .width('100%')
-          .borderRadius(20)
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
           .backgroundBlurStyle(BackgroundImage.blurLevel)
+          .borderRadius(23)
 
           // 操作
           Row() {
@@ -566,19 +542,21 @@ struct SyncSettings {
           .height(40)
         }
         .width('100%')
-        .padding(12)
+        .padding(9)
       }
       .width('100%')
       .height('100%')
       .scrollBar(BarState.Auto)
+      .edgeEffect(EdgeEffect.Spring)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
       .align(Alignment.Top)
     }
-    .title($r('app.string.auto_update'), {
+    .title({ main: $r('app.string.auto_update'), sub: this.lastRunAt > 0 ? `上次运行：${this.formatTime(this.lastRunAt)}` : '尚未运行' }, {
       backgroundBlurStyle: BackgroundImage.blurLevel,
       backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : Color.Transparent)
     })
     .backButtonIcon($r('app.media.close'))
+    .menus(this.menuItems)
     .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
@@ -591,14 +569,31 @@ struct SyncSettings {
 }
 
 @Component
+struct SyncSectionHeader {
+  title: string = '';
+  icon: Resource = $r('app.media.setting');
+
+  build() {
+    Row({ space: 5 }) {
+      Image(this.icon)
+        .height(30);
+      Text(this.title)
+        .fontSize(20)
+        .fontWeight(FontWeight.Bold);
+    }
+    .width('100%')
+    .padding(10)
+  }
+}
+
+@Component
 struct SyncToggleRow {
   @Prop title: string = '';
   @Prop desc: string = '';
   @Prop isOn: boolean = false;
   @Prop toggleEnabled: boolean = true;
   @Prop accentColor: string = '#4A90E2';
-  onToggle: (value: boolean) => void = () => {
-  };
+  onToggle: (value: boolean) => void = () => {};
 
   build() {
     Row({ space: 8 }) {
@@ -609,7 +604,7 @@ struct SyncToggleRow {
         if (this.desc !== '') {
           Text(this.desc)
             .fontSize(12)
-            .fontColor(this.toggleEnabled ? $r('app.color.transparent_text') : $r('app.color.red'))
+            .fontColor($r('app.color.transparent_text'))
         }
       }
       .alignItems(HorizontalAlign.Start)

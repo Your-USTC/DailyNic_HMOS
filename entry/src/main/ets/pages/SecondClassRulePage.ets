@@ -829,7 +829,7 @@ struct SecondClassRulePage {
         }
         .width('100%')
         .margin({ bottom: 16 })
-        .alignItems(HorizontalAlign.Start)
+        .alignItems(HorizontalAlign.Center)
       }
       .borderRadius({ topLeft: 28, topRight: 28 })
       .width('100%')
