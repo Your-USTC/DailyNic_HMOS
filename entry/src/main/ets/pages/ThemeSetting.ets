@@ -151,7 +151,7 @@ struct ThemeSetting {
                   }
                 });
             }
-            .padding(8)
+            .padding(10)
             .width('100%')
 
             Stack() {
@@ -371,7 +371,7 @@ struct ThemeSetting {
                 .margin({ right: 7 })
                 .fontColor('#fff');
             }
-            .padding(8)
+            .padding(10)
             .borderRadius(BackgroundImage.blurLevel === undefined ? 23 : undefined)
             .linearGradient({
               angle: 90,
@@ -458,7 +458,7 @@ struct ThemeSetting {
                 .fontWeight(FontWeight.Bold);
             }
             .width('100%')
-            .padding(8)
+            .padding(10)
 
             Column() {
               Row() {
@@ -547,7 +547,7 @@ struct ThemeSetting {
                 .fontWeight(FontWeight.Bold);
             }
             .width('100%')
-            .padding(8)
+            .padding(10)
 
             Column() {
               Row() {

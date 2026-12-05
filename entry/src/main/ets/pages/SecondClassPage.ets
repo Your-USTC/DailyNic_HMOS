@@ -3,7 +3,7 @@ import * as SecondClassStorage from '../utils/SecondClassStorage';
 import * as SecondClassReminder from '../utils/SecondClassReminder';
 import { SecondClassRuleGroup, SECOND_CLASS_REMIND_UPDATED_EVENT } from '../utils/SecondClassReminder';
 import BackgroundImage, { presetColor } from '../utils/BgImageManager';
-import { hostContext } from '../constants/BasicConstants';
+import { FULL_TIME_FORMAT, hostContext } from '../constants/BasicConstants';
 import UnifiedPreferences, { SECOND_CLASS_REMIND_KEY } from '../utils/UnifyPreference';
 import { AUTO_SYNC_UPDATED_EVENT } from '../utils/sync/AutoSyncManager';
 import { LengthMetrics } from '@kit.ArkUI';
@@ -170,11 +170,6 @@ struct SecondClassPage {
     return value.toString().padStart(2, '0');
   }
 
-  private formatDay(timestamp: number): string {
-    const date = new Date(timestamp);
-    return `${date.getMonth() + 1}月${date.getDate()}日`;
-  }
-
   private formatRange(activity: SecondClassActivity): string {
     const start = new Date(activity.startTime);
     const end = new Date(activity.endTime);
@@ -300,12 +295,6 @@ struct SecondClassPage {
               .borderRadius(12)
               .backgroundColor($r('app.color.list_item_count_background'))
           })
-
-          if (this.snapshot.fetchedAt > 0) {
-            Text(`数据更新于 ${this.formatDay(this.snapshot.fetchedAt)} ${this.pad(new Date(this.snapshot.fetchedAt).getHours())}:${this.pad(new Date(this.snapshot.fetchedAt).getMinutes())}`)
-              .fontSize(12)
-              .fontColor($r('app.color.transparent_text'))
-          }
         }
         .width('100%')
       }
@@ -441,7 +430,12 @@ struct SecondClassPage {
       .height('100%')
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
     }
-    .title('第二课堂', {
+    .title({
+      main: '第二课堂',
+      sub: this.snapshot.fetchedAt > 0
+        ? `\udb80\udfd5 ${new Date(this.snapshot.fetchedAt).toLocaleString('zh-cn', FULL_TIME_FORMAT)}`
+        : undefined
+    }, {
       backgroundBlurStyle: BackgroundImage.blurLevel,
       backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : Color.Transparent)
     })
