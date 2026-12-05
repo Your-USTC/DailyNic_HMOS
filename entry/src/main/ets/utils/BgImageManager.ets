@@ -3,7 +3,7 @@ import UnifiedPreferences from './UnifyPreference';
 import { fileIo, fileUri, ListFileOptions } from "@kit.CoreFileKit";
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { image } from '@kit.ImageKit';
-import { effectKit } from '@kit.ArkGraphics2D';
+import { extractPalette, PaletteSwatch, ThemePalette } from './ThemeColorExtractor';
 import { ConfigurationConstant } from '@kit.AbilityKit';
 import { resourceManager } from '@kit.LocalizationKit';
 
@@ -142,6 +142,29 @@ function hslToHex(h: number, s: number, l: number): string {
     return p;
   };
   return rgbToHex(channel(h + 1 / 3) * 255, channel(h) * 255, channel(h - 1 / 3) * 255);
+}
+
+/**
+ * 0xRRGGBB整数转'#RRGGBB'颜色字符串
+ */
+function rgbIntToHex(rgb: number): string {
+  return rgbToHex((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+}
+
+/**
+ * 由主色派生浅色标题背景：提高明度、略降饱和度
+ */
+function deriveLightBgColor(r: number, g: number, b: number): string {
+  const hsl: number[] = rgbToHsl(r, g, b);
+  return hslToHex(hsl[0], hsl[1] * 0.85, hsl[2] + (1 - hsl[2]) * 0.65);
+}
+
+/**
+ * 由主色派生深色标题背景：降低明度、略升饱和度
+ */
+function deriveDarkBgColor(r: number, g: number, b: number): string {
+  const hsl: number[] = rgbToHsl(r, g, b);
+  return hslToHex(hsl[0], Math.min(1, hsl[1] * 1.1), hsl[2] * 0.45);
 }
 
 // 自定义取色主题的缺省值：从未提取过主色时色环与各处主题色展示该缺省配色
@@ -427,23 +450,33 @@ class BackgroundImage {
   }
 
   /**
-   * 提取图片主色调：下采样解码后用effectKit创建ColorPicker，
-   * getMainColor通过图像缩放算法将原图缩小到1像素加权计算得到主色
+   * 提取图片配色方案：下采样解码后交给 ThemeColorExtractor 做颜色量化与选色
    * @param filePath 图片完整路径
-   * @returns 主色调Color（RGBA分量各0-255），失败时抛出异常
+   * @returns 配色方案（主色与6个语义色），失败时抛出异常
    */
-  async extractMainColor(filePath: string): Promise<effectKit.Color> {
+  async extractThemePalette(filePath: string): Promise<ThemePalette> {
     const imageSource: image.ImageSource = image.createImageSource(filePath);
     try {
-      // 下采样解码，主色计算无需原图分辨率，显著减少内存占用
+      // 下采样解码，配色统计无需原图分辨率，显著减少内存占用
       const decodingOptions: image.DecodingOptions = {
-        desiredSize: { width: 200, height: 200 },
+        desiredSize: { width: 128, height: 128 },
         desiredPixelFormat: image.PixelMapFormat.RGBA_8888,
       };
       const pixelMap: image.PixelMap = await imageSource.createPixelMap(decodingOptions);
       try {
-        const colorPicker: effectKit.ColorPicker = await effectKit.createColorPicker(pixelMap);
-        return await colorPicker.getMainColor();
+        const imageInfo: image.ImageInfo = await pixelMap.getImageInfo();
+        const width: number = imageInfo.size.width;
+        const height: number = imageInfo.size.height;
+        const buffer: ArrayBuffer = new ArrayBuffer(width * height * 4);
+        const area: image.PositionArea = {
+          pixels: buffer,
+          offset: 0,
+          stride: width * 4, // 每行字节数
+          region: { size: { width: width, height: height }, x: 0, y: 0 }
+        };
+        // readPixels对非YUV格式按BGRA_8888存入，每像素4字节
+        await pixelMap.readPixels(area);
+        return extractPalette(new Uint8Array(buffer), width * height);
       } finally {
         await pixelMap.release();
       }
@@ -453,22 +486,20 @@ class BackgroundImage {
   }
 
   /**
-   * 用提取到的主色更新自定义取色主题项（HSL变换派生深浅背景色）：
-   * 适中色（accentColor）为主色本身；
-   * 浅色背景提高明度、略降饱和度：L_light = L + (1 - L) * 0.65，S_light = S * 0.85；
-   * 深色背景降低明度、略升饱和度：L_dark = L * 0.45，S_dark = min(1, S * 1.1)
-   * @param r 主色红色分量（0-255）
-   * @param g 主色绿色分量（0-255）
-   * @param b 主色蓝色分量（0-255）
+   * 用提取到的配色方案更新自定义取色主题项：
+   * 适中色取 vibrant（缺失时取主色）；
+   * 浅色/深色标题背景取 lightVibrant/darkVibrant，缺失时由适中色按HSL派生
+   * @param palette 提取到的配色方案
    */
-  applyCustomThemeColor(r: number, g: number, b: number) {
-    const hsl: number[] = rgbToHsl(r, g, b);
-    const h: number = hsl[0];
-    const s: number = hsl[1];
-    const l: number = hsl[2];
-    customPreset.accentColor = rgbToHex(r, g, b);
-    customPreset.lightBgColor = hslToHex(h, s * 0.85, l + (1 - l) * 0.65);
-    customPreset.darkBgColor = hslToHex(h, Math.min(1, s * 1.1), l * 0.45);
+  applyCustomThemePalette(palette: ThemePalette) {
+    const accent: PaletteSwatch = palette.vibrant ?? palette.dominant;
+    customPreset.accentColor = rgbIntToHex(accent.rgb);
+    customPreset.lightBgColor = palette.lightVibrant !== undefined
+      ? rgbIntToHex(palette.lightVibrant.rgb)
+      : deriveLightBgColor((accent.rgb >> 16) & 0xFF, (accent.rgb >> 8) & 0xFF, accent.rgb & 0xFF);
+    customPreset.darkBgColor = palette.darkVibrant !== undefined
+      ? rgbIntToHex(palette.darkVibrant.rgb)
+      : deriveDarkBgColor((accent.rgb >> 16) & 0xFF, (accent.rgb >> 8) & 0xFF, accent.rgb & 0xFF);
   }
 
   /**
@@ -477,14 +508,19 @@ class BackgroundImage {
    */
   restoreCustomPreset() {
     const accent: string = UnifiedPreferences.getSync('CustomThemeAccent', '');
-    if (accent !== '') {
-      const rgb: number[] = hexToRgb(accent);
-      this.applyCustomThemeColor(rgb[0], rgb[1], rgb[2]);
-    } else {
+    if (accent === '') {
       customPreset.lightBgColor = CUSTOM_PRESET_DEFAULT.lightBgColor;
       customPreset.darkBgColor = CUSTOM_PRESET_DEFAULT.darkBgColor;
       customPreset.accentColor = CUSTOM_PRESET_DEFAULT.accentColor;
+      return;
     }
+    // 旧版本只持久化主色，深浅背景按HSL派生；新版本直接恢复提取时的配色
+    const rgb: number[] = hexToRgb(accent);
+    const lightBg: string = UnifiedPreferences.getSync('CustomThemeLightBg', '');
+    const darkBg: string = UnifiedPreferences.getSync('CustomThemeDarkBg', '');
+    customPreset.accentColor = accent;
+    customPreset.lightBgColor = lightBg !== '' ? lightBg : deriveLightBgColor(rgb[0], rgb[1], rgb[2]);
+    customPreset.darkBgColor = darkBg !== '' ? darkBg : deriveDarkBgColor(rgb[0], rgb[1], rgb[2]);
   }
 }
 

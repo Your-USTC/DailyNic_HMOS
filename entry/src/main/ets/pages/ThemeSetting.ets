@@ -3,12 +3,12 @@ import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
-import { effectKit } from '@kit.ArkGraphics2D';
 import UnifiedPreferences from '../utils/UnifyPreference';
 import BackgroundImage, {
   computeAutoBrightFactor,
   customPreset, customPresetIndex, iPresetColor, presetColor,
   resolveDarkMode } from '../utils/BgImageManager';
+import { ThemePalette } from '../utils/ThemeColorExtractor';
 
 @Builder
 export function ThemeBuilder(name: string, param?: number[]) {
@@ -640,8 +640,8 @@ struct ThemeSetting {
   }
 
   /**
-   * 从背景图提取主色调并写入自定义取色主题项（effectKit ColorPicker）：
-   * 主色作为适中色，HSL派生浅色/深色标题背景。
+   * 从背景图提取配色方案并写入自定义取色主题项（AndroidX Palette 思路）：
+   * vibrant 作为适中色，lightVibrant/darkVibrant 作为浅色/深色标题背景。
    * 优先使用新选择但未确认的图片，否则使用当前已生效的背景图；
    * 仅更新内存与selectedColor供预览，持久化仍需点击右上角"应用更改"
    */
@@ -655,9 +655,9 @@ struct ThemeSetting {
     }
     this.extractingColor = true;
     try {
-      const mainColor: effectKit.Color = await BackgroundImage.extractMainColor(sourcePath);
+      const palette: ThemePalette = await BackgroundImage.extractThemePalette(sourcePath);
       // @Trace字段更新后，色环与全应用读取自定义项的UI即时刷新
-      BackgroundImage.applyCustomThemeColor(mainColor.red, mainColor.green, mainColor.blue);
+      BackgroundImage.applyCustomThemePalette(palette);
       this.selectedColor = customPresetIndex;
       this.getUIContext().getPromptAction().showToast({
         message: $r('app.string.extract_theme_color_done', customPreset.accentColor),
@@ -718,9 +718,12 @@ struct ThemeSetting {
     UnifiedPreferences.putSync('BlurLevel', this.blurNum, false);
     UnifiedPreferences.putSync('OpacityLevel', this.opacityNum, false);
     UnifiedPreferences.putSync('ThemeColor', this.selectedColor, false);
-    // 选中自定义取色主题时持久化主色，供应用重启后恢复自定义项的派生配色
-    if (this.selectedColor === customPresetIndex)
+    // 选中自定义取色主题时持久化整套配色，供应用重启后恢复自定义项
+    if (this.selectedColor === customPresetIndex) {
       UnifiedPreferences.putSync('CustomThemeAccent', customPreset.accentColor, false);
+      UnifiedPreferences.putSync('CustomThemeLightBg', customPreset.lightBgColor, false);
+      UnifiedPreferences.putSync('CustomThemeDarkBg', customPreset.darkBgColor, false);
+    }
     UnifiedPreferences.putSync('BackgroundBrightness', this.imgBrightness, false);
     UnifiedPreferences.putSync('AutoDecBright', this.autoDecBright, false);
     UnifiedPreferences.putSync('AdaptSplit', this.adaptSplit, false);
