@@ -172,13 +172,33 @@ function deriveDarkBgColor(r: number, g: number, b: number): string {
   return hslToHex(hsl[0], Math.min(1, hsl[1] * 1.1), hsl[2] * 0.45);
 }
 
+/**
+ * 由提取到的配色方案算出自定义主题的三个角色色（纯函数，不改动已应用的 customPreset）：
+ * 适中色取 vibrant（缺失时取主色）；
+ * 浅色/深色标题背景取 lightVibrant/darkVibrant，缺失时由适中色按HSL派生
+ * @param palette 提取到的配色方案
+ */
+export function paletteToPresetColors(palette: ThemePalette): iPresetColor {
+  const accent: PaletteSwatch = palette.vibrant ?? palette.dominant;
+  return {
+    name: customPreset.name,
+    accentColor: rgbIntToHex(accent.rgb),
+    lightBgColor: palette.lightVibrant !== undefined
+      ? rgbIntToHex(palette.lightVibrant.rgb)
+      : deriveLightBgColor((accent.rgb >> 16) & 0xFF, (accent.rgb >> 8) & 0xFF, accent.rgb & 0xFF),
+    darkBgColor: palette.darkVibrant !== undefined
+      ? rgbIntToHex(palette.darkVibrant.rgb)
+      : deriveDarkBgColor((accent.rgb >> 16) & 0xFF, (accent.rgb >> 8) & 0xFF, accent.rgb & 0xFF)
+  };
+}
+
 // 自定义取色主题的缺省值：从未提取过主色时色环与各处主题色展示该缺省配色
 const CUSTOM_PRESET_DEFAULT: iPresetColor = {
   lightBgColor: '#F0F4F8', darkBgColor: '#1C2833', accentColor: '#78909C', name: '图色天成'// 自定义色/随心取色/画境随心
 };
 
 /**
- * 自定义取色主题项：字段为@Trace，提取主色后全应用读取这些颜色的UI即时刷新
+ * 自定义取色主题项：字段为@Trace，仅在设置页确认应用后写入，写入后全应用读取这些颜色的UI随之刷新
  */
 @ObservedV2
 class CustomPresetColor implements iPresetColor {
@@ -491,39 +511,18 @@ class BackgroundImage {
   }
 
   /**
-   * 用提取到的配色方案更新自定义取色主题项：
-   * 适中色取 vibrant（缺失时取主色）；
-   * 浅色/深色标题背景取 lightVibrant/darkVibrant，缺失时由适中色按HSL派生
-   * @param palette 提取到的配色方案
+   * 确认应用自定义取色：把三色写入 customPreset（@Trace），全应用读取自定义项的UI随之刷新
+   * @param colors 确认后的配色
    */
-  applyCustomThemePalette(palette: ThemePalette) {
-    const accent: PaletteSwatch = palette.vibrant ?? palette.dominant;
-    customPreset.accentColor = rgbIntToHex(accent.rgb);
-    customPreset.lightBgColor = palette.lightVibrant !== undefined
-      ? rgbIntToHex(palette.lightVibrant.rgb)
-      : deriveLightBgColor((accent.rgb >> 16) & 0xFF, (accent.rgb >> 8) & 0xFF, accent.rgb & 0xFF);
-    customPreset.darkBgColor = palette.darkVibrant !== undefined
-      ? rgbIntToHex(palette.darkVibrant.rgb)
-      : deriveDarkBgColor((accent.rgb >> 16) & 0xFF, (accent.rgb >> 8) & 0xFF, accent.rgb & 0xFF);
+  applyCustomPreset(colors: iPresetColor) {
+    customPreset.accentColor = colors.accentColor;
+    customPreset.lightBgColor = colors.lightBgColor;
+    customPreset.darkBgColor = colors.darkBgColor;
   }
 
   /**
-   * 把用户挑中的候选色写入自定义取色主题项的指定角色
-   * @param slot 角色槽位（SLOT_ACCENT / SLOT_LIGHT_BG / SLOT_DARK_BG）
-   * @param rgb 候选色，0xRRGGBB
-   */
-  applyCustomThemeSlot(slot: number, rgb: number) {
-    if (slot === SLOT_ACCENT)
-      customPreset.accentColor = rgbIntToHex(rgb);
-    else if (slot === SLOT_LIGHT_BG)
-      customPreset.lightBgColor = rgbIntToHex(rgb);
-    else if (slot === SLOT_DARK_BG)
-      customPreset.darkBgColor = rgbIntToHex(rgb);
-  }
-
-  /**
-   * 从持久化设置恢复自定义取色主题项：应用初始化与退出主题设置页时调用，
-   * 保证自定义项与最后一次应用的取色一致（未应用的提取结果随离开设置页作废）
+   * 从持久化设置恢复自定义取色主题项：应用初始化时调用，
+   * 保证自定义项与最后一次应用的取色一致
    */
   restoreCustomPreset() {
     const accent: string = UnifiedPreferences.getSync('CustomThemeAccent', '');
