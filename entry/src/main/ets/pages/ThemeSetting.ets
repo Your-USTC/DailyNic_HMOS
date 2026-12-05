@@ -632,29 +632,33 @@ struct ThemeSetting {
   @Builder
   paletteSheet() {
     Column() {
-      Row({ space: 5 }) {
-        Text($r('app.string.pick_theme_colors'))
-          .fontSize(24)
-          .fontWeight(FontWeight.Bold)
-          .layoutWeight(1)
-          .margin({ left: 8 })
+      Row() {
+        Column() {
+          Text($r('app.string.pick_theme_colors'))
+            .fontWeight(FontWeight.Bold)
+            .fontSize(20)
+            .width('100%')
+          Text($r('app.string.pick_theme_colors_apply'))
+            .fontSize(12)
+            .width('100%')
+        }
+        .layoutWeight(1)
+        .margin({ left: 8 })
+
         Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
           Image($r('app.media.close'))
-            .width(24)
             .height(24)
+            .width(24)
+            .draggable(false)
         }
-        .height(42)
         .width(42)
+        .height(42)
         .onClick(() => {
           this.showPaletteSheet = false;
         })
       }
       .width('100%')
-
-      Text($r('app.string.pick_theme_colors_hint'))
-        .fontSize(13)
-        .width('100%')
-        .margin({ left: 8, top: 4, bottom: 10 })
+      .margin({ bottom: 5 })
 
       Row({ space: 10 }) {
         ForEach(THEME_SLOTS, (slot: number) => {
@@ -701,10 +705,32 @@ struct ThemeSetting {
       .scrollBar(BarState.Auto)
       .margin({ top: 12 })
 
-      Text($r('app.string.pick_theme_colors_apply'))
-        .fontSize(13)
-        .width('100%')
-        .margin({ left: 8, top: 4 })
+      Row() {
+        Text($r('app.string.theme_slot_accent'))
+        Slider({ value: 1, min: 0, max: 2, step: 1, style: SliderStyle.InSet })
+          .layoutWeight(1)
+          .hitTestBehavior(HitTestMode.None)
+          .selectedColor(this.slotColor(0))
+      }
+      .width('100%')
+
+      Row() {
+        Text($r('app.string.theme_slot_light_bg'))
+          .fontColor('#000')
+          .backgroundColor(this.slotColor(1))
+          .width('50%')
+          .textAlign(TextAlign.Center)
+          .padding(10)
+        Text($r('app.string.theme_slot_dark_bg'))
+          .fontColor('#fff')
+          .backgroundColor(this.slotColor(2))
+          .width('50%')
+          .textAlign(TextAlign.Center)
+          .padding(10)
+      }
+      .width('100%')
+      .borderRadius(23)
+      .clip(true)
     }
     .padding(16)
     .width('100%')

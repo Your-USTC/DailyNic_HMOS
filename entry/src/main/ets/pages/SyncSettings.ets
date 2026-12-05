@@ -226,7 +226,7 @@ struct SyncSettings {
 
   private sourceDesc(id: SyncSourceId, enabled: boolean, status: SourceStatus): string {
     if (!enabled) {
-      return '已关闭';
+      return '这么好用的功能，不试试吗？(ᗜ˰ᗜ)';
     }
     if (this.running) {
       return '正在更新…';
@@ -370,7 +370,7 @@ struct SyncSettings {
             .padding(10)
 
             if (!this.hasCredentials) {
-              Text('请先在右上角或设置页的 \udb81\udc9b 处填写统一身份认证账号才能继续')
+              Text('在右上角或设置页的 \udb81\udc9b 处填写统一身份认证账号才能继续')
                 .fontSize(13)
                 .fontColor($r('app.color.red'))
             }

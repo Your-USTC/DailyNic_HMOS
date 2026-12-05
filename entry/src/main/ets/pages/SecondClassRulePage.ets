@@ -1028,7 +1028,7 @@ struct SecondClassRulePage {
         if (this.rules.length === 0) {
           Column() {
             Column() {
-              Image($r('app.media.thinking'))
+              Image($r('app.media.finding'))
                 .width(128)
                 .interpolation(ImageInterpolation.Medium)
                 .draggable(false)
