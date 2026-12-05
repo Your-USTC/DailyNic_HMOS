@@ -557,7 +557,7 @@ struct SyncSettings {
     })
     .backButtonIcon($r('app.media.close'))
     .menus(this.menuItems)
-    .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
+    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.normal_background') : Color.Transparent)
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
     })
