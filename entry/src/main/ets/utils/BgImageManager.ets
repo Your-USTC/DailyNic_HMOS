@@ -147,9 +147,14 @@ function hslToHex(h: number, s: number, l: number): string {
 /**
  * 0xRRGGBB整数转'#RRGGBB'颜色字符串
  */
-function rgbIntToHex(rgb: number): string {
+export function rgbIntToHex(rgb: number): string {
   return rgbToHex((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
 }
+
+// 自定义主题三个角色的槽位下标：适中色、浅色标题背景、深色标题背景
+export const SLOT_ACCENT: number = 0;
+export const SLOT_LIGHT_BG: number = 1;
+export const SLOT_DARK_BG: number = 2;
 
 /**
  * 由主色派生浅色标题背景：提高明度、略降饱和度
@@ -500,6 +505,20 @@ class BackgroundImage {
     customPreset.darkBgColor = palette.darkVibrant !== undefined
       ? rgbIntToHex(palette.darkVibrant.rgb)
       : deriveDarkBgColor((accent.rgb >> 16) & 0xFF, (accent.rgb >> 8) & 0xFF, accent.rgb & 0xFF);
+  }
+
+  /**
+   * 把用户挑中的候选色写入自定义取色主题项的指定角色
+   * @param slot 角色槽位（SLOT_ACCENT / SLOT_LIGHT_BG / SLOT_DARK_BG）
+   * @param rgb 候选色，0xRRGGBB
+   */
+  applyCustomThemeSlot(slot: number, rgb: number) {
+    if (slot === SLOT_ACCENT)
+      customPreset.accentColor = rgbIntToHex(rgb);
+    else if (slot === SLOT_LIGHT_BG)
+      customPreset.lightBgColor = rgbIntToHex(rgb);
+    else if (slot === SLOT_DARK_BG)
+      customPreset.darkBgColor = rgbIntToHex(rgb);
   }
 
   /**

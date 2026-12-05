@@ -7,8 +7,9 @@ import UnifiedPreferences from '../utils/UnifyPreference';
 import BackgroundImage, {
   computeAutoBrightFactor,
   customPreset, customPresetIndex, iPresetColor, presetColor,
-  resolveDarkMode } from '../utils/BgImageManager';
-import { ThemePalette } from '../utils/ThemeColorExtractor';
+  resolveDarkMode, rgbIntToHex,
+  SLOT_ACCENT, SLOT_DARK_BG, SLOT_LIGHT_BG } from '../utils/BgImageManager';
+import { PaletteSwatch, ThemePalette } from '../utils/ThemeColorExtractor';
 
 @Builder
 export function ThemeBuilder(name: string, param?: number[]) {
@@ -64,6 +65,7 @@ const diameter: number = 35;
 const distance: number = 100;
 const halfSize: number = (diameter >> 1) + distance + 10;
 const colorNum: number = presetColor.length;
+const THEME_SLOTS: number[] = [SLOT_ACCENT, SLOT_LIGHT_BG, SLOT_DARK_BG];
 
 function posToIndex(x: number, y: number): number {
   let angle = Math.atan2(x - halfSize, halfSize - y);
@@ -100,6 +102,9 @@ struct ThemeSetting {
 
   @State selectedColor: number = BackgroundImage.themeColor;
   @State extractingColor: boolean = false; // 正在从背景图提取主题色（防重入并展示加载态）
+  @State paletteCandidates: PaletteSwatch[] = []; // 最近一次提取到的候选色簇，按像素占比降序
+  @State activeSlot: number = SLOT_ACCENT; // 浮层中当前待填色的角色槽
+  @State showPaletteSheet: boolean = false; // 候选色浮层开关
   readonly singleRotate: number = 360 / colorNum;
 
   pathStack: NavPathStack = new NavPathStack();
@@ -385,10 +390,18 @@ struct ThemeSetting {
                 .onClick(() => {
                   this.extractThemeFromImage();
                 })
-              Text($r('app.string.click_slide_change_color'))
-                .fontSize(13)
+              Button($r('app.string.pick_theme_colors_button'))
+                .buttonStyle(ButtonStyleMode.NORMAL)
+                .visibility(this.paletteCandidates.length > 0 ? Visibility.Visible : Visibility.None)
+                .onClick(() => {
+                  this.showPaletteSheet = true;
+                })
             }
-            .margin({ top: 6, bottom: 6 })
+            .margin({ top: 6 })
+
+            Text($r('app.string.click_slide_change_color'))
+              .fontSize(13)
+              .margin({ bottom: 6 })
 
             Text($r('app.string.custom_theme_color_into'))
               .fontSize(13)
@@ -610,9 +623,120 @@ struct ThemeSetting {
     .backButtonIcon($r('app.media.close'))
     .menus(this.menuItems)
     .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.normal_background') : Color.Transparent)
+    .bindSheet($$this.showPaletteSheet, this.paletteSheet(), {
+      detents: [SheetSize.MEDIUM],
+      preferType: SheetType.CENTER,
+      showClose: false,
+      enableOutsideInteractive: true, // 不压暗且允许下层交互，边选边看预览
+      backgroundColor: Color.Transparent,
+      blurStyle: BlurStyle.Regular
+    })
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
     })
+  }
+
+  /**
+   * 候选色浮层：上排三个角色槽（当前选中槽高亮），下方为按像素占比降序的候选色簇，
+   * 点击候选色即写入当前槽并即时刷新预览
+   */
+  @Builder
+  paletteSheet() {
+    Column() {
+      Row({ space: 5 }) {
+        Text($r('app.string.pick_theme_colors'))
+          .fontSize(24)
+          .fontWeight(FontWeight.Bold)
+          .layoutWeight(1)
+          .margin({ left: 8 })
+        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+          Image($r('app.media.close'))
+            .width(24)
+            .height(24)
+        }
+        .height(42)
+        .width(42)
+        .onClick(() => {
+          this.showPaletteSheet = false;
+        })
+      }
+      .width('100%')
+
+      Text($r('app.string.pick_theme_colors_hint'))
+        .fontSize(13)
+        .width('100%')
+        .margin({ left: 8, top: 4, bottom: 10 })
+
+      Row({ space: 10 }) {
+        ForEach(THEME_SLOTS, (slot: number) => {
+          Column() {
+            Column()
+              .width('100%')
+              .height(48)
+              .borderRadius(12)
+              .backgroundColor(this.slotColor(slot))
+            Text(this.slotLabel(slot))
+              .fontSize(13)
+              .margin({ top: 4 })
+          }
+          .layoutWeight(1)
+          .padding(6)
+          .borderRadius(16)
+          .borderWidth(2)
+          .borderColor(this.activeSlot === slot ? customPreset.accentColor : Color.Transparent)
+          .onClick(() => {
+            this.activeSlot = slot;
+          })
+        }, (slot: number) => slot.toString())
+      }
+      .width('100%')
+
+      Scroll() {
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(this.paletteCandidates, (swatch: PaletteSwatch) => {
+            Column()
+              .width(52)
+              .height(52)
+              .borderRadius(26)
+              .backgroundColor(rgbIntToHex(swatch.rgb))
+              .margin({ right: 10, bottom: 10 })
+              .onClick(() => {
+                BackgroundImage.applyCustomThemeSlot(this.activeSlot, swatch.rgb);
+              })
+          }, (swatch: PaletteSwatch, index: number) => `${index}_${swatch.rgb}`)
+        }
+        .width('100%')
+      }
+      .layoutWeight(1)
+      .align(Alignment.Top)
+      .scrollBar(BarState.Auto)
+      .margin({ top: 12 })
+
+      Text($r('app.string.pick_theme_colors_apply'))
+        .fontSize(13)
+        .width('100%')
+        .margin({ left: 8, top: 4 })
+    }
+    .padding(16)
+    .width('100%')
+    .height('100%')
+  }
+
+  /** 槽位当前颜色，直接读customPreset的@Trace字段以跟随用户改选刷新 */
+  private slotColor(slot: number): string {
+    if (slot === SLOT_LIGHT_BG)
+      return customPreset.lightBgColor;
+    if (slot === SLOT_DARK_BG)
+      return customPreset.darkBgColor;
+    return customPreset.accentColor;
+  }
+
+  private slotLabel(slot: number): ResourceStr {
+    if (slot === SLOT_LIGHT_BG)
+      return $r('app.string.theme_slot_light_bg');
+    if (slot === SLOT_DARK_BG)
+      return $r('app.string.theme_slot_dark_bg');
+    return $r('app.string.theme_slot_accent');
   }
 
   /**
@@ -641,7 +765,7 @@ struct ThemeSetting {
 
   /**
    * 从背景图提取配色方案并写入自定义取色主题项（AndroidX Palette 思路）：
-   * vibrant 作为适中色，lightVibrant/darkVibrant 作为浅色/深色标题背景。
+   * 先按 vibrant/lightVibrant/darkVibrant 自动填满三个角色，再弹出候选色浮层供用户逐槽改选。
    * 优先使用新选择但未确认的图片，否则使用当前已生效的背景图；
    * 仅更新内存与selectedColor供预览，持久化仍需点击右上角"应用更改"
    */
@@ -658,11 +782,11 @@ struct ThemeSetting {
       const palette: ThemePalette = await BackgroundImage.extractThemePalette(sourcePath);
       // @Trace字段更新后，色环与全应用读取自定义项的UI即时刷新
       BackgroundImage.applyCustomThemePalette(palette);
+      this.paletteCandidates = palette.swatches.slice()
+        .sort((a: PaletteSwatch, b: PaletteSwatch) => b.population - a.population);
+      this.activeSlot = SLOT_ACCENT;
       this.selectedColor = customPresetIndex;
-      this.getUIContext().getPromptAction().showToast({
-        message: $r('app.string.extract_theme_color_done', customPreset.accentColor),
-        duration: 2500
-      });
+      this.showPaletteSheet = true;
     } catch (error) {
       console.error(`Extract theme color failed: ${JSON.stringify(error)}`);
       this.getUIContext().getPromptAction().showToast({ message: $r('app.string.extract_theme_color_failed') });
