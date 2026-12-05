@@ -819,60 +819,93 @@ struct Index {
    */
   @Builder
   notificationSheet() {
-    Column({ space: 10 }) {
-      if (this.notifications.length === 0) {
-        Text('暂无通知')
-          .fontSize(15)
-          .fontColor($r('app.color.transparent_text'))
-          .width('100%')
-          .textAlign(TextAlign.Center)
-          .margin({ top: 24, bottom: 24 })
-      } else {
-        ForEach(this.notifications, (item: IndexNotice) => {
-          CardContainer() {
-            Row({ space: 10 }) {
-              Column({ space: 4 }) {
-                Text(item.title)
-                  .fontSize(15)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor($r('app.color.normal_text'))
-                  .width('100%')
+    Column() {
+      Row() {
+        Column() {
+          Text('通知')
+            .fontWeight(FontWeight.Bold)
+            .fontSize(20)
+            .width('100%')
+          Text('此处展示第二课堂与自动更新相关提醒')
+            .fontSize(12)
+            .width('100%')
+        }
+        .layoutWeight(1)
+        .margin({ left: 8 })
 
-                Text(item.detail)
-                  .fontSize(13)
-                  .fontColor($r('app.color.transparent_text'))
-                  .width('100%')
-                  .maxLines(2)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+          Image($r('app.media.close'))
+            .height(24)
+            .width(24)
+            .draggable(false)
+        }
+        .width(42)
+        .height(42)
+        .onClick(() => {
+          this.showNotifications = false;
+        })
+      }
+      .margin({ bottom: 5 })
 
-                if (item.meta !== '') {
-                  Text(item.meta)
-                    .fontSize(11)
+      Column({ space: 10 }) {
+        if (this.notifications.length === 0) {
+          Image($r('app.media.finding'))
+            .height(160)
+            .draggable(false)
+            .margin({ top: 20, bottom: 4 })
+          Text('暂无通知')
+            .fontSize(15)
+            .fontColor($r('app.color.transparent_text'))
+            .width('100%')
+            .textAlign(TextAlign.Center)
+        } else {
+          ForEach(this.notifications, (item: IndexNotice) => {
+            CardContainer() {
+              Row({ space: 10 }) {
+                Column({ space: 4 }) {
+                  Text(item.title)
+                    .fontSize(15)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor($r('app.color.normal_text'))
+                    .width('100%')
+
+                  Text(item.detail)
+                    .fontSize(13)
                     .fontColor($r('app.color.transparent_text'))
                     .width('100%')
-                }
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start)
+                    .maxLines(2)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-              Image($r('app.media.right_arrow'))
-                .height(20)
-                .width(20)
-                .draggable(false)
+                  if (item.meta !== '') {
+                    Text(item.meta)
+                      .fontSize(11)
+                      .fontColor($r('app.color.transparent_text'))
+                      .width('100%')
+                  }
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+
+                Image($r('app.media.right_arrow'))
+                  .height(20)
+                  .width(20)
+                  .draggable(false)
+              }
+              .width('100%')
+              .padding(12)
+              .stateStyles({
+                normal: { .backgroundColor(Color.Transparent) },
+                clicked: { .backgroundColor($r('app.color.press_background')) }
+              })
+              .onClick(() => this.openNotice(item))
             }
-            .width('100%')
-            .padding(12)
-            .stateStyles({
-              normal: { .backgroundColor(Color.Transparent) },
-              clicked: { .backgroundColor($r('app.color.press_background')) }
-            })
-            .onClick(() => this.openNotice(item))
-          }
-        }, (item: IndexNotice) => item.key)
+          }, (item: IndexNotice) => item.key)
+        }
       }
+      .width('100%')
     }
     .width('100%')
-    .padding({ left: 16, right: 16, bottom: 24 })
+    .padding({ left: 16, right: 16, top: 16, bottom: 24 })
   }
 
   /**
@@ -1755,10 +1788,9 @@ struct Index {
     .bindSheet($$this.showNotifications, this.notificationSheet(), {
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
       preferType: SheetType.CENTER,
-      title: { title: '通知' },
       backgroundColor: Color.Transparent,
       blurStyle: BlurStyle.Regular,
-      showClose: true,
+      showClose: false,
       enableFloatingDragBar: true,
       mode: SheetMode.OVERLAY
     })

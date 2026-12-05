@@ -345,10 +345,6 @@
       "value": "选择三种主题色"
     },
     {
-      "name": "pick_theme_colors_hint",
-      "value": "先点选角色，再从下方候选色中挑选"
-    },
-    {
       "name": "theme_slot_accent",
       "value": "适中色"
     },
@@ -362,7 +358,7 @@
     },
     {
       "name": "pick_theme_colors_apply",
-      "value": "选好后点击右上角「应用更改」生效"
+      "value": "选好后点击右上角 \udb80\udc13 生效"
     },
     {
       "name": "ok_and_apply",
