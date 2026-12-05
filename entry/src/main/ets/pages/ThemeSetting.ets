@@ -6,7 +6,7 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import UnifiedPreferences from '../utils/UnifyPreference';
 import BackgroundImage, {
   computeAutoBrightFactor,
-  customPreset, customPresetIndex, iPresetColor, presetColor,
+  customPreset, customPresetIndex, iPresetColor, paletteToPresetColors, presetColor,
   resolveDarkMode, rgbIntToHex,
   SLOT_ACCENT, SLOT_DARK_BG, SLOT_LIGHT_BG } from '../utils/BgImageManager';
 import { PaletteSwatch, ThemePalette } from '../utils/ThemeColorExtractor';
@@ -105,6 +105,7 @@ struct ThemeSetting {
   @State paletteCandidates: PaletteSwatch[] = []; // 最近一次提取到的候选色簇，按像素占比降序
   @State activeSlot: number = SLOT_ACCENT; // 浮层中当前待填色的角色槽
   @State showPaletteSheet: boolean = false; // 候选色浮层开关
+  @State draftCustom: iPresetColor | undefined = undefined; // 未应用的取色结果草稿，仅本页预览，不写入全局 customPreset
   readonly singleRotate: number = 360 / colorNum;
 
   pathStack: NavPathStack = new NavPathStack();
@@ -128,11 +129,6 @@ struct ThemeSetting {
       }
     }
   ];
-
-  aboutToDisappear() {
-    // 离开设置页时丢弃未应用的提取结果，自定义取色项恢复为最后一次应用的值
-    BackgroundImage.restoreCustomPreset();
-  }
 
   build() {
     NavDestination() {
@@ -371,7 +367,7 @@ struct ThemeSetting {
                 .fontWeight(FontWeight.Bold)
                 .layoutWeight(1)
                 .fontColor('#000');
-              Text(presetColor[this.selectedColor].name)
+              Text(this.previewPreset(presetColor[this.selectedColor], this.selectedColor).name)
                 .fontSize(16)
                 .margin({ right: 7 })
                 .fontColor('#fff');
@@ -380,7 +376,8 @@ struct ThemeSetting {
             .borderRadius(BackgroundImage.blurLevel === undefined ? 23 : undefined)
             .linearGradient({
               angle: 90,
-              colors: [[presetColor[this.selectedColor].lightBgColor, 0.0], [presetColor[this.selectedColor].darkBgColor, 1.0]]
+              colors: [[this.previewPreset(presetColor[this.selectedColor], this.selectedColor).lightBgColor, 0.0],
+                [this.previewPreset(presetColor[this.selectedColor], this.selectedColor).darkBgColor, 1.0]]
             })
 
             Row({ space: 6 }) {
@@ -397,29 +394,21 @@ struct ThemeSetting {
                   this.showPaletteSheet = true;
                 })
             }
-            .margin({ top: 6 })
-
-            Text($r('app.string.click_slide_change_color'))
-              .fontSize(13)
-              .margin({ bottom: 6 })
-
-            Text($r('app.string.custom_theme_color_into'))
-              .fontSize(13)
-              .visibility(this.isShown && this.showBlurSlider ? Visibility.Visible : Visibility.None)
-              .fontColor($r('app.color.red'))
-              .padding({ left: 16, right: 16 })
-              .textAlign(TextAlign.Center)
-              .margin({ bottom: 6 })
+            .margin({ top: 6, bottom: 6 })
 
             Stack({ alignContent: Alignment.Center }) {
+              Text($r('app.string.slide_click'))
+                .fontSize(13)
+                .fontColor($r('app.color.transparent_text'))
+
               ForEach(presetColor, (singleColor: iPresetColor, index: number) => {
                 Progress({
                   value: calculateProgress(colorNum, this.selectedColor, index),
                   type: ProgressType.Eclipse
                 })
                   .width(diameter)
-                  .color(singleColor.lightBgColor)
-                  .backgroundColor(singleColor.darkBgColor)
+                  .color(this.previewPreset(singleColor, index).lightBgColor)
+                  .backgroundColor(this.previewPreset(singleColor, index).darkBgColor)
                   .offset({
                     x: distance * Math.sin(360 * index / colorNum * (Math.PI / 180)),
                     y: -distance * Math.cos(360 * index / colorNum * (Math.PI / 180))
@@ -624,10 +613,10 @@ struct ThemeSetting {
     .menus(this.menuItems)
     .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.normal_background') : Color.Transparent)
     .bindSheet($$this.showPaletteSheet, this.paletteSheet(), {
-      detents: [SheetSize.MEDIUM],
+      detents: [SheetSize.LARGE],
       preferType: SheetType.CENTER,
       showClose: false,
-      enableOutsideInteractive: true, // 不压暗且允许下层交互，边选边看预览
+      enableOutsideInteractive: false,
       backgroundColor: Color.Transparent,
       blurStyle: BlurStyle.Regular
     })
@@ -683,7 +672,7 @@ struct ThemeSetting {
           .padding(6)
           .borderRadius(16)
           .borderWidth(2)
-          .borderColor(this.activeSlot === slot ? customPreset.accentColor : Color.Transparent)
+          .borderColor(this.activeSlot === slot ? this.customColors().accentColor : Color.Transparent)
           .onClick(() => {
             this.activeSlot = slot;
           })
@@ -701,7 +690,7 @@ struct ThemeSetting {
               .backgroundColor(rgbIntToHex(swatch.rgb))
               .margin({ right: 10, bottom: 10 })
               .onClick(() => {
-                BackgroundImage.applyCustomThemeSlot(this.activeSlot, swatch.rgb);
+                this.setDraftSlot(this.activeSlot, rgbIntToHex(swatch.rgb));
               })
           }, (swatch: PaletteSwatch, index: number) => `${index}_${swatch.rgb}`)
         }
@@ -722,13 +711,42 @@ struct ThemeSetting {
     .height('100%')
   }
 
-  /** 槽位当前颜色，直接读customPreset的@Trace字段以跟随用户改选刷新 */
+  /** 槽位当前颜色：草稿优先，否则为已应用的自定义配色 */
   private slotColor(slot: number): string {
+    const colors: iPresetColor = this.customColors();
     if (slot === SLOT_LIGHT_BG)
-      return customPreset.lightBgColor;
+      return colors.lightBgColor;
     if (slot === SLOT_DARK_BG)
-      return customPreset.darkBgColor;
-    return customPreset.accentColor;
+      return colors.darkBgColor;
+    return colors.accentColor;
+  }
+
+  /** 自定义取色项当前应展示的配色：有未应用的草稿时用草稿 */
+  private customColors(): iPresetColor {
+    return this.draftCustom ?? customPreset;
+  }
+
+  /** 色环与头部渐变用色：自定义取色项有未应用的草稿时用草稿，否则用 presetColor 原值 */
+  private previewPreset(singleColor: iPresetColor, index: number): iPresetColor {
+    return (index === customPresetIndex && this.draftCustom !== undefined) ? this.draftCustom : singleColor;
+  }
+
+  /** 把候选色写入草稿的指定角色槽；草稿为空时以已应用的自定义配色为底 */
+  private setDraftSlot(slot: number, hex: string): void {
+    const base: iPresetColor = this.customColors();
+    const next: iPresetColor = {
+      name: base.name,
+      accentColor: base.accentColor,
+      lightBgColor: base.lightBgColor,
+      darkBgColor: base.darkBgColor
+    };
+    if (slot === SLOT_ACCENT)
+      next.accentColor = hex;
+    else if (slot === SLOT_LIGHT_BG)
+      next.lightBgColor = hex;
+    else
+      next.darkBgColor = hex;
+    this.draftCustom = next;
   }
 
   private slotLabel(slot: number): ResourceStr {
@@ -764,10 +782,10 @@ struct ThemeSetting {
   }
 
   /**
-   * 从背景图提取配色方案并写入自定义取色主题项（AndroidX Palette 思路）：
+   * 从背景图提取配色方案并写入本页草稿（AndroidX Palette 思路）：
    * 先按 vibrant/lightVibrant/darkVibrant 自动填满三个角色，再弹出候选色浮层供用户逐槽改选。
    * 优先使用新选择但未确认的图片，否则使用当前已生效的背景图；
-   * 仅更新内存与selectedColor供预览，持久化仍需点击右上角"应用更改"
+   * 草稿仅供本页预览，全应用生效与持久化仍需点击右上角"应用更改"
    */
   private async extractThemeFromImage(): Promise<void> {
     if (this.extractingColor)
@@ -780,8 +798,7 @@ struct ThemeSetting {
     this.extractingColor = true;
     try {
       const palette: ThemePalette = await BackgroundImage.extractThemePalette(sourcePath);
-      // @Trace字段更新后，色环与全应用读取自定义项的UI即时刷新
-      BackgroundImage.applyCustomThemePalette(palette);
+      this.draftCustom = paletteToPresetColors(palette);
       this.paletteCandidates = palette.swatches.slice()
         .sort((a: PaletteSwatch, b: PaletteSwatch) => b.population - a.population);
       this.activeSlot = SLOT_ACCENT;
@@ -822,6 +839,11 @@ struct ThemeSetting {
         pickedImgPath = undefined;
         console.error('Copy image failed:', JSON.stringify(error));
       }
+    }
+    // 自定义取色：确认后才把草稿写入全局 customPreset，全应用随之刷新；未确认的草稿随离开设置页自然丢弃
+    if (this.selectedColor === customPresetIndex && this.draftCustom !== undefined) {
+      BackgroundImage.applyCustomPreset(this.draftCustom);
+      this.draftCustom = undefined;
     }
     // 先持久化全部设置，再同步到响应式单例并重算显示状态
     if (pickedImgPath !== undefined) {

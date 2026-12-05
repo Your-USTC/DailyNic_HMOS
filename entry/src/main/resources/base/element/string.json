@@ -317,12 +317,8 @@
       "value": "更改主题色"
     },
     {
-      "name": "click_slide_change_color",
-      "value": "也可在虚线框内滑动或轻触任意位置"
-    },
-    {
-      "name": "custom_theme_color_into",
-      "value": "启用「自定义背景图片」并选择「组件模糊」时，标题栏主题色不可用；你仍然可以更改其他区域的主题色"
+      "name": "slide_click",
+      "value": "滑动或轻触"
     },
     {
       "name": "extract_theme_color",
