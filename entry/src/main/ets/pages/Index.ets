@@ -26,6 +26,7 @@ import * as SecondClassReminder from '../utils/SecondClassReminder';
 import { SECOND_CLASS_REMIND_UPDATED_EVENT } from '../utils/SecondClassReminder';
 import * as NoticeStore from '../utils/NoticeStore';
 import { IndexNotice } from '../utils/NoticeStore';
+import { APP_UPDATE_NOTICE_KEY, checkAppUpdate, showAppUpdateDialog } from '../utils/AppUpdate'
 
 import BackgroundImage, { presetColor } from '../utils/BgImageManager'
 import { GridComponent, MostRecentComponent } from '../view/GridComponent'
@@ -188,6 +189,7 @@ struct Index {
   private autoRefreshAlignTimer: number = -1;
   private autoSyncTimer: number = -1;
   private secondClassTimer: number = -1;
+  private updateCheckTimer: number = -1;
   private autoSyncListener: ((sourceId: string) => void) | null = null;
   private secondClassListener: (() => void) | null = null;
   private navigationListener: ((path: string) => void) | null = null;
@@ -250,6 +252,26 @@ struct Index {
       this.secondClassTimer = -1;
       this.refreshSecondClass();
     }, 1200);
+  }
+
+  /** 冷启动后延后检查应用市场新版本：只往通知面板推条目，不主动弹面板 */
+  private scheduleUpdateCheck(): void {
+    this.updateCheckTimer = setTimeout(() => {
+      this.updateCheckTimer = -1;
+      this.requestUpdateCheck();
+    }, 3000);
+  }
+
+  private requestUpdateCheck(): void {
+    checkAppUpdate(this.getUIContext().getHostContext() as common.UIAbilityContext)
+      .then((hasUpdate: boolean): void => {
+        if (hasUpdate) {
+          this.refreshNotifications(); // push 是异步完成的，必须再刷一次角标
+        }
+      })
+      .catch((err: Error): void => {
+        console.error(`UpdateCheck ERROR: [${err.name}] ${err.message}`);
+      });
   }
 
   private refreshSecondClass(): void {
@@ -376,6 +398,10 @@ struct Index {
     NoticeStore.resolve(item);
     this.refreshNotifications();
     this.showNotifications = false;
+    if (item.key === APP_UPDATE_NOTICE_KEY) {
+      showAppUpdateDialog(this.getUIContext().getHostContext() as common.UIAbilityContext);
+      return;
+    }
     pushIndexPage(this.pageInfo, item.target);
   }
 
@@ -470,6 +496,7 @@ struct Index {
     }
     this.scheduleAutoSync();
     this.scheduleSecondClass();
+    this.scheduleUpdateCheck();
   }
 
   aboutToDisappear(): void {
@@ -481,6 +508,10 @@ struct Index {
     if (this.secondClassTimer !== -1) {
       clearTimeout(this.secondClassTimer);
       this.secondClassTimer = -1;
+    }
+    if (this.updateCheckTimer !== -1) {
+      clearTimeout(this.updateCheckTimer);
+      this.updateCheckTimer = -1;
     }
     const listener = this.autoSyncListener;
     if (listener !== null) {

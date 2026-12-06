@@ -124,6 +124,22 @@ function sameInstance(a: IndexNotice | HandledNotice, key: string, fingerprint: 
   return a.key === key && a.fingerprint === fingerprint;
 }
 
+/** 同一实例是否已知：条目仍在面板，或用户已处理过 */
+export function hasInstance(key: string, fingerprint: string): boolean {
+  const store = loadStore();
+  for (let i = 0; i < store.items.length; i++) {
+    if (sameInstance(store.items[i], key, fingerprint)) {
+      return true;
+    }
+  }
+  for (let i = 0; i < store.handled.length; i++) {
+    if (sameInstance(store.handled[i], key, fingerprint)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** 按推送时间倒序，最新在上 */
 export function list(): IndexNotice[] {
   return loadStore().items.slice().sort((a: IndexNotice, b: IndexNotice): number => b.at - a.at);
