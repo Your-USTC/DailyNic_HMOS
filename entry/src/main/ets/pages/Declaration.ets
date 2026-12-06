@@ -36,12 +36,10 @@ struct Declaration {
 
             Column() {
               Row() {
-                Checkbox()
-                  .onChange((value: boolean) => {
-                    this.agreePolitic = value;
-                  })
+                Toggle({ isOn: $$this.agreePolitic, type: ToggleType.Checkbox })
                 Text() {
                   Span($r('app.string.read_privacy_policy'))
+                    .onClick(() => this.agreePolitic = !this.agreePolitic)
                   Span($r('app.string.terms_of_use_and_privacy_policy'))
                     .fontColor($r('app.color.active_text'))
                     .onClick(() => {
@@ -79,12 +77,10 @@ struct Declaration {
           }
 
           Row() {
-            Checkbox()
-              .onChange((value: boolean) => {
-                this.knowIndependence = value;
-              })
+            Toggle({ isOn: $$this.knowIndependence, type: ToggleType.Checkbox })
             Text($r('app.string.no_association3'))
               .constraintSize({ maxWidth: '90%' })
+              .onClick(() => this.knowIndependence = !this.knowIndependence)
           }
         }
         .justifyContent(FlexAlign.SpaceAround)

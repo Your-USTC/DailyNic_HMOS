@@ -407,12 +407,30 @@ struct SecondClassPage {
 
           if (this.visibleOpen().length === 0) {
             ListItem() {
-              Text(this.ruleCount === 0 ? '暂无可报名项目，可在设置页配置筛选规则' : '当前规则没有命中可报名项目')
-                .fontSize(13)
-                .fontColor($r('app.color.transparent_text'))
-                .width('100%')
-                .textAlign(TextAlign.Center)
-                .padding(16)
+              Column() {
+                Column() {
+                  Image($r('app.media.finding'))
+                    .width(128)
+                    .interpolation(ImageInterpolation.Medium)
+                    .draggable(false)
+                    .margin({ bottom: 6 })
+                  Text(this.ruleCount === 0 ? '暂无可报名项目——\n是因为没开自动更新\n还是筛选条件太严？' : '当前规则没有命中可报名项目')
+                    .fontSize(18)
+                    .textAlign(TextAlign.Center)
+                }
+                .justifyContent(FlexAlign.Center)
+                .backgroundBlurStyle(BackgroundImage.blurLevel)
+                .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.normal_background') : undefined)
+                .padding({
+                  top: 5,
+                  left: 10,
+                  right: 10,
+                  bottom: 10
+                })
+                .borderRadius(12)
+              }
+              .width('100%')
+              .justifyContent(FlexAlign.Center)
             }
           }
         }
