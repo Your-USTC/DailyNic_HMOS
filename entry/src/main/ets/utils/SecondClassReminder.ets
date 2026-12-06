@@ -54,6 +54,8 @@ export interface SecondClassEvaluation {
   activities: SecondClassActivity[];
   /** 尚未在详情页确认过的项目数量，供首页提示条与卡片角标使用 */
   unacknowledged: number;
+  /** 尚未确认过的活动 id 升序列表，供首页通知去重 */
+  unacknowledgedIds: string[];
 }
 
 /** 提醒开关或规则变化后，首页与卡片需要重算命中集 */
@@ -365,7 +367,17 @@ export function evaluate(snapshot: SecondClassSnapshot, now: number): SecondClas
     }
   }
   activities.sort((a: SecondClassActivity, b: SecondClassActivity): number => a.startTime - b.startTime);
-  return { hits: hits, activities: activities, unacknowledged: unacknowledged.size };
+  const unacknowledgedIds: string[] = [];
+  unacknowledged.forEach((id: string) => {
+    unacknowledgedIds.push(id);
+  });
+  unacknowledgedIds.sort();
+  return {
+    hits: hits,
+    activities: activities,
+    unacknowledged: unacknowledged.size,
+    unacknowledgedIds: unacknowledgedIds
+  };
 }
 
 /** 按规则分组，组内活动去重并按开始时间升序 */

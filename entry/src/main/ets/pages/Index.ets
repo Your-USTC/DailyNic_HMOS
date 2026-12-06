@@ -24,6 +24,8 @@ import * as SecondClassStorage from '../utils/SecondClassStorage';
 import { SecondClassActivity } from '../utils/SecondClassStorage';
 import * as SecondClassReminder from '../utils/SecondClassReminder';
 import { SECOND_CLASS_REMIND_UPDATED_EVENT } from '../utils/SecondClassReminder';
+import * as NoticeStore from '../utils/NoticeStore';
+import { IndexNotice } from '../utils/NoticeStore';
 
 import BackgroundImage, { presetColor } from '../utils/BgImageManager'
 import { GridComponent, MostRecentComponent } from '../view/GridComponent'
@@ -69,15 +71,6 @@ function secondClassCountdown(start: number, now: number): string {
     return `${hours} 时 ${minutes} 分后`;
   }
   return `${minutes} 分后`;
-}
-
-/** 标题栏通知项：第二课堂命中提醒与自动更新失败共用同一条通道 */
-interface IndexNotice {
-  key: string;
-  kind: string;
-  title: string;
-  detail: string;
-  meta: string;
 }
 
 // 主界面UI
@@ -198,6 +191,7 @@ struct Index {
   private autoSyncListener: ((sourceId: string) => void) | null = null;
   private secondClassListener: (() => void) | null = null;
   private navigationListener: ((path: string) => void) | null = null;
+  private secondClassFingerprint: string = '';
 
   onPageShow(): void { // 切后台回来时也执行，即使不在当前页面
     console.log('test!!!')
@@ -271,24 +265,31 @@ struct Index {
       }
     }
     this.secondClassItems = items;
-    this.secondClassHitCount = this.secondClassRemindEnabled ?
-      SecondClassReminder.evaluate(snapshot, now).unacknowledged : 0;
+    if (this.secondClassRemindEnabled) {
+      const evaluation = SecondClassReminder.evaluate(snapshot, now);
+      this.secondClassHitCount = evaluation.unacknowledged;
+      this.secondClassFingerprint = evaluation.unacknowledgedIds.join('\u0000');
+    } else {
+      this.secondClassHitCount = 0;
+      this.secondClassFingerprint = '';
+    }
     this.refreshNotifications();
   }
 
   /**
-   * 汇总标题栏通知（角标）：第二课堂命中提醒 + 自动更新失败/需登录/需兜底。
-   * 全部读取本地状态，不发起网络请求。
+   * 把成立的提醒推进标题栏通知收件箱：第二课堂命中提醒 + 自动更新失败/需登录/需兜底。
+   * 全部读取本地状态，不发起网络请求；已推送的条目不因状态变化自动消失。
    */
   private refreshNotifications(): void {
-    const list: IndexNotice[] = [];
     if (this.secondClassRemindEnabled && this.secondClassHitCount > 0) {
-      list.push({
+      NoticeStore.push({
         key: 'secondClass',
-        kind: 'secondClass',
+        fingerprint: this.secondClassFingerprint,
+        target: 'SecondClassPage',
         title: '第二课堂',
         detail: `有 ${this.secondClassHitCount} 个未报名项目符合筛选条件`,
-        meta: ''
+        meta: '',
+        at: Date.now()
       });
     }
     if (UnifiedPreferences.getBoolSync(AUTO_SYNC_ENABLED_KEY, false)) {
@@ -299,12 +300,12 @@ struct Index {
         }
         const notice = this.syncNoticeOf(ids[i]);
         if (notice !== null) {
-          list.push(notice);
+          NoticeStore.push(notice);
         }
       }
     }
-    this.notifications = list;
-    this.notificationCount = list.length;
+    this.notifications = NoticeStore.list();
+    this.notificationCount = this.notifications.length;
   }
 
   private syncSourceEnabled(id: SyncSourceId): boolean {
@@ -356,10 +357,13 @@ struct Index {
     }
     return {
       key: `sync_${id}`,
-      kind: 'sync',
+      // 状态与尝试时间一起构成实例身份：同一实例只推送一次，下次真正尝试才追加新条目
+      fingerprint: `${status.state}|${status.lastAttemptAt}`,
+      target: 'SyncSettings',
       title: title,
       detail: status.message !== '' ? status.message : fallback,
-      meta: status.lastAttemptAt > 0 ? `上次尝试：${secondClassTimeText(status.lastAttemptAt)}` : ''
+      meta: status.lastAttemptAt > 0 ? `上次尝试：${secondClassTimeText(status.lastAttemptAt)}` : '',
+      at: Date.now()
     };
   }
 
@@ -369,12 +373,20 @@ struct Index {
   }
 
   private openNotice(item: IndexNotice): void {
+    NoticeStore.resolve(item);
+    this.refreshNotifications();
     this.showNotifications = false;
-    if (item.kind === 'secondClass') {
-      pushIndexPage(this.pageInfo, 'SecondClassPage');
-    } else {
-      pushIndexPage(this.pageInfo, 'SyncSettings');
-    }
+    pushIndexPage(this.pageInfo, item.target);
+  }
+
+  private removeNotice(item: IndexNotice): void {
+    NoticeStore.resolve(item);
+    this.refreshNotifications();
+  }
+
+  private clearNotices(): void {
+    NoticeStore.clear();
+    this.refreshNotifications();
   }
 
   private requestAutoSync(): void {
@@ -820,7 +832,7 @@ struct Index {
   @Builder
   notificationSheet() {
     Column() {
-      Row() {
+      Row({ space: 6 }) {
         Column() {
           Text('通知')
             .fontWeight(FontWeight.Bold)
@@ -832,6 +844,17 @@ struct Index {
         }
         .layoutWeight(1)
         .margin({ left: 8 })
+
+        if (this.notifications.length > 0) {
+          Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+            Image($r('app.media.clean'))
+              .height(24)
+              .width(24)
+          }
+          .width(42)
+          .height(42)
+          .onClick(() => this.clearNotices())
+        }
 
         Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
           Image($r('app.media.close'))
@@ -849,11 +872,11 @@ struct Index {
 
       Column({ space: 10 }) {
         if (this.notifications.length === 0) {
-          Image($r('app.media.wink'))
-            .height(120)
+          Image($r('app.media.roll_bell'))
+            .height(140)
             .draggable(false)
             .margin({ top: 20, bottom: 4 })
-          Text('可报名的新二课你都看过啦')
+          Text('暂无新通知')
             .width('100%')
             .textAlign(TextAlign.Center)
         } else {
@@ -884,10 +907,14 @@ struct Index {
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
 
-                Image($r('app.media.right_arrow'))
-                  .height(20)
-                  .width(20)
-                  .draggable(false)
+                Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+                  Image($r('app.media.trash_red'))
+                    .height(22)
+                    .width(22)
+                }
+                .height(40)
+                .width(40)
+                .onClick(() => this.removeNotice(item))
               }
               .width('100%')
               .padding(12)
@@ -897,7 +924,7 @@ struct Index {
               })
               .onClick(() => this.openNotice(item))
             }
-          }, (item: IndexNotice) => item.key)
+          }, (item: IndexNotice) => `${item.key}|${item.fingerprint}|${item.at}`)
         }
       }
       .width('100%')

@@ -35,6 +35,8 @@ export const SHOW_SECOND_CLASS_KEY = 'showSecondClass';
 /** 第二课堂应用内提醒总开关，默认关闭；关闭时不求值、不显示提示条 */
 export const SECOND_CLASS_REMIND_KEY = 'secondClassRemindEnabled';
 export const AUTO_SYNC_ALLOW_FALLBACK_KEY = 'autoSyncAllowFallback';
+/** 首页标题栏通知收件箱（条目与已处理记录），随本机状态变化，不参与备份导入导出 */
+export const NOTICE_STORE_KEY = 'noticeStore';
 
 class UnifiedPreferences {
   private preferences: preferences.Preferences | null = null;
