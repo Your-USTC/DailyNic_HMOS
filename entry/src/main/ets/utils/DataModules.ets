@@ -3,7 +3,9 @@ import * as ScheduleStorage from './ScheduleStorage';
 import * as ExamStorage from './ExamStorage';
 import * as TodoStorage from './TodoStorage';
 import BackgroundImage from './BgImageManager';
-import UnifiedPreferences, { CAS_TGC_SAVED_AT_KEY, PASSWORD_KEY, REMIND_KEY, UID_KEY } from './UnifyPreference';
+import UnifiedPreferences, {
+  CAS_TGC_SAVED_AT_KEY, NOTICE_STORE_KEY, PASSWORD_KEY, REMIND_KEY, UID_KEY
+} from './UnifyPreference';
 import { exportSemester, exportedData, validateExportedData } from '../constants/ScheduleSources';
 import { currentScheduleVersion } from '../constants/BasicConstants';
 
@@ -150,7 +152,7 @@ const EXCLUDED_PREFERENCE_KEYS: string[] = [
   UID_KEY, PASSWORD_KEY, REMIND_KEY, CAS_TGC_SAVED_AT_KEY,
   'ImagePath', 'AvatarPath',
   'FaultOccurred', 'RecoveryMode', 'InitialLaunch', 'AppVersion',
-  'SemestersData', 'DefaultSemester', 'examInfo', 'maxRecord'
+  'SemestersData', 'DefaultSemester', 'examInfo', 'maxRecord', NOTICE_STORE_KEY
 ];
 
 const EXCLUDED_PREFERENCE_PREFIXES: string[] = ['CardType_id', 'SemesterDataAt'];
