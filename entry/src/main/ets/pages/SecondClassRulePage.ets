@@ -1033,7 +1033,7 @@ struct SecondClassRulePage {
                 .interpolation(ImageInterpolation.Medium)
                 .draggable(false)
                 .margin({ bottom: 6 })
-              Text('还没有提醒规则')
+              Text('让我看看…还没有提醒规则？\n现在去右上角添加一条！')
                 .fontSize(18)
                 .textAlign(TextAlign.Center)
             }

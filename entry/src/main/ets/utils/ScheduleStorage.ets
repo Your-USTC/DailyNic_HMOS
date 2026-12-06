@@ -119,6 +119,19 @@ export function deleteSemesterData(createTime: number): void {
 }
 
 /**
+ * 用整份数据覆盖本地课表（用于导入）。defaultSemester 越界时回落到第一个学期。
+ * @param defaultSemester 默认学期的下标
+ * @param semesters 学期及其课程
+ */
+export function replaceAll(defaultSemester: number, semesters: exportSemester[]): void {
+  scheduleCache = {
+    defaultSemester: defaultSemester >= 0 && defaultSemester < semesters.length ? defaultSemester : 0,
+    semesters: semesters
+  };
+  flushSchedule();
+}
+
+/**
  * 清除全部课表数据及自动备份（用于故障恢复页面）。
  */
 export function clearScheduleData(): void {

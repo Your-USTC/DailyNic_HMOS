@@ -212,12 +212,22 @@ export function removeItem(index: number): void {
 }
 
 /**
- * 清除全部待办数据及自动备份（用于故障恢复页面）。
+ * 清除全部待办数据、附图及自动备份（用于故障恢复页面与导入覆盖）。
  */
 export function clearTodoData(): void {
   todoCache = [];
   flushTodo();
   removeAutoBackup(todoFilePath, 'TodoStorage');
+  try {
+    if (fileIo.accessSync(todoImageDir)) {
+      const names: string[] = fileIo.listFileSync(todoImageDir);
+      for (let i = 0; i < names.length; i++) {
+        fileIo.unlinkSync(`${todoImageDir}/${names[i]}`);
+      }
+    }
+  } catch (e) {
+    console.error('TodoStorage: failed to clear image dir:', JSON.stringify(e));
+  }
 }
 
 /**
