@@ -1073,12 +1073,16 @@
       "value": "分享"
     },
     {
-      "name": "developer_list",
-      "value": "开发者\n25-微-祝一铭\n25-计-李铭承\n25-少-杜思成"
+      "name": "main_developer_list",
+      "value": "主要开发者\n25-微-祝一铭"
     },
     {
       "name": "special_thanks",
       "value": "特别鸣谢\n21-少物-孙旭磊"
+    },
+    {
+      "name": "legacy_developer_list",
+      "value": "历史版本开发者也包括\n25-计-李铭承 25-少-杜思成"
     },
     {
       "name": "credits",

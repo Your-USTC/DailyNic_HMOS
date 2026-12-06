@@ -133,17 +133,19 @@ struct About {
               }
 
               Row({ space: 15 }) {
-                Text($r('app.string.developer_list'))
+                Text($r('app.string.main_developer_list'))
                   .textAlign(TextAlign.Center)
                 Text($r('app.string.special_thanks'))
                   .textAlign(TextAlign.Center)
               }
-              .alignItems(VerticalAlign.Top)
               .margin({ top: 15 })
+
+              Text($r('app.string.legacy_developer_list'))
+                .textAlign(TextAlign.Center)
+                .margin({ top: 15 })
 
               Text($r('app.string.credits'))
                 .textAlign(TextAlign.Center)
-                .lineSpacing({ value: 5, unit: LengthUnit.FP })
                 .margin({ top: 15, bottom: 15 })
 
               Text() {
