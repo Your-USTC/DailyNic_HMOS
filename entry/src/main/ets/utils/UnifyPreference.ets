@@ -96,6 +96,16 @@ class UnifiedPreferences {
     }
   }
 
+  /** 全部键值快照，用于导入导出；未初始化或读取失败时返回空对象 */
+  getAllSync(): Record<string, Object> {
+    try {
+      return (this.preferences?.getAllSync() ?? {}) as Record<string, Object>;
+    } catch (error) {
+      console.error(`getAllSync ERROR: [${error.name}] ${error.message}`);
+      return {};
+    }
+  }
+
   flush() {
     this.preferences?.flush()
       .catch((error: Error) => {

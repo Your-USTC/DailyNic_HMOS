@@ -234,7 +234,7 @@
     },
     {
       "name": "delete_background_image",
-      "value": "删除背景图片（重启生效）"
+      "value": "删除背景图片（立刻生效）"
     },
     {
       "name": "delete_avatar_image",
@@ -690,7 +690,7 @@
     },
     {
       "name": "no_class_today",
-      "value": "今天没有课程喵~ 好好休息一下吧。"
+      "value": "今天没有课程哦~好好休息一下吧。"
     },
     {
       "name": "no_class_term_not_start",
@@ -914,7 +914,7 @@
     },
     {
       "name": "runtime_error",
-      "value": "(\uff61\u2022\u0301\ufe3f\u2022\u0300\uff61)\n上次运行时可能发生了错误，你可以："
+      "value": "(\uff61\u2022\u0301\ufe3f\u2022\u0300\uff61)\n上次运行时可能发生了错误，你可以删除："
     },
     {
       "name": "dangerous_behavior",
@@ -929,14 +929,6 @@
       "value": "导出课表到文件"
     },
     {
-      "name": "import_exam",
-      "value": "从剪贴板导入考试"
-    },
-    {
-      "name": "export_exam",
-      "value": "导出考试到剪贴板"
-    },
-    {
       "name": "import_success",
       "value": "导入成功"
     },
@@ -945,36 +937,60 @@
       "value": "导入失败"
     },
     {
-      "name": "delete_preference",
-      "value": "删除首选项"
+      "name": "data_module_schedule",
+      "value": "课程表"
     },
     {
-      "name": "delete_exam_info",
-      "value": "删除考试信息"
+      "name": "data_module_exam",
+      "value": "考试信息"
     },
     {
-      "name": "delete_schedule",
-      "value": "删除课程表"
+      "name": "data_module_todo",
+      "value": "待办与作业"
     },
     {
-      "name": "click_again_to_delete",
-      "value": "再次点击以确认"
+      "name": "data_module_preference",
+      "value": "首选项"
+    },
+    {
+      "name": "delete_module_or_not",
+      "value": "确定要删除「%s」吗？此操作不可撤销。"
+    },
+    {
+      "name": "import_data",
+      "value": "导入"
+    },
+    {
+      "name": "export_data",
+      "value": "导出"
+    },
+    {
+      "name": "import_all_data",
+      "value": "导入备份"
+    },
+    {
+      "name": "export_all_data",
+      "value": "导出全部"
+    },
+    {
+      "name": "data_archive_hint",
+      "value": "导入会覆盖已有数据"
+    },
+    {
+      "name": "export_success",
+      "value": "已导出"
+    },
+    {
+      "name": "data_archive_failed",
+      "value": "备份操作失败"
+    },
+    {
+      "name": "data_archive_unknown_error",
+      "value": "未知错误，请重试"
     },
     {
       "name": "normal_restart",
-      "value": "\uDB80\uDC37 尝试正常重新启动"
-    },
-    {
-      "name": "import_from_clipboard_failed",
-      "value": "格式不正确 \u2022\u1dc4\u0847\u2022\u1dc5  请检查是否复制了完整的字符串"
-    },
-    {
-      "name": "empty_clipboard",
-      "value": "当前剪贴板为空"
-    },
-    {
-      "name": "first_100_char_s",
-      "value": "当前剪贴板前 100 个字符：「%s」"
+      "value": "\uDB80\uDC37 尝试正常重启"
     },
     {
       "name": "contact_developer",
@@ -1071,14 +1087,6 @@
     {
       "name": "beian_info",
       "value": "浙ICP备2022018221号-4A"
-    },
-    {
-      "name": "copy_success",
-      "value": "已复制到剪贴板"
-    },
-    {
-      "name": "copy_failed",
-      "value": "复制失败 \u252d\u252e\ufe4f\u252d\u252e"
     },
     {
       "name": "save_image_success",
