@@ -849,13 +849,11 @@ struct Index {
 
       Column({ space: 10 }) {
         if (this.notifications.length === 0) {
-          Image($r('app.media.finding'))
-            .height(160)
+          Image($r('app.media.wink'))
+            .height(120)
             .draggable(false)
             .margin({ top: 20, bottom: 4 })
-          Text('暂无通知')
-            .fontSize(15)
-            .fontColor($r('app.color.transparent_text'))
+          Text('可报名的新二课你都看过啦')
             .width('100%')
             .textAlign(TextAlign.Center)
         } else {
@@ -1772,7 +1770,7 @@ struct Index {
       })
       // .splitPlaceholder(this.defPlaceholder)
 
-      if (BackgroundImage.opacityLevel !== 1)
+      if (BackgroundImage.opacityLevel !== 1 && BackgroundImage.showImage)
         Image(BackgroundImage.pic)
           .height('100%')
           .width('100%')
