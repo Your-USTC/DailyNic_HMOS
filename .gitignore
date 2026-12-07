@@ -4,7 +4,7 @@
 /local.properties
 /.idea
 **/build
-/.hvigor
+**/.hvigor
 .codegenie/
 .cxx
 /.clangd
@@ -18,3 +18,4 @@ github
 github.pub
 /private
 desktop.ini
+/docs

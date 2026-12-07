@@ -346,7 +346,7 @@ struct SessionRecord {
       backgroundColor: BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : undefined
     })
     .backButtonIcon($r('app.media.close'))
-    .backgroundColor(BackgroundImage.showImage ? '#0000' : $r('app.color.normal_background'))
+    .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
     })

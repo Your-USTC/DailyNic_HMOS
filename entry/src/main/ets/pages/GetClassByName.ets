@@ -267,11 +267,11 @@ struct GetClassByName {
       .width('100%')
     }
     .title(this.customTitle(), {
-      backgroundColor: BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : '#0000'
+      backgroundColor: BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : Color.Transparent
     })
     .backButtonIcon($r('app.media.close'))
     .backgroundBlurStyle(BackgroundImage.blurLevel)
-    .backgroundColor(BackgroundImage.showImage ? '#0000' : $r('app.color.normal_background'))
+    .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
       if (this.obtainedData.length === 0)

@@ -2,11 +2,13 @@ import BackgroundImage, { presetColor } from '../utils/BgImageManager';
 import MessageDialog from '../view/MessageDialog';
 import {
   TodoItem, TodoType, SubmitChannel, IndexedTodoItem, getItems,
-  addItem, updateItem, removeItem, filterItems, getEffectiveTime,
+  addItem, updateItem, removeItem, filterItems, getEffectiveTime, todoTimeDescription,
   importImage, DEFAULT_PRIORITY, MAX_PRIORITY
 } from '../utils/TodoStorage';
 import ScheduleManager from '../utils/Classes/ScheduleManager';
 import * as ScheduleStorage from '../utils/ScheduleStorage';
+import { hostContext } from '../constants/BasicConstants';
+import { AUTO_SYNC_UPDATED_EVENT } from '../utils/sync/AutoSyncManager';
 import { classAttribute } from '../constants/ScheduleSources';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { camera, cameraPicker } from '@kit.CameraKit';
@@ -63,6 +65,22 @@ struct TodoPage {
 
   pathStack: NavPathStack = new NavPathStack();
   msgDialogController?: CustomDialogController;
+  private autoSyncListener: ((sourceId: string) => void) | null = null;
+
+  aboutToAppear(): void {
+    this.autoSyncListener = (_sourceId: string): void => {
+      this.refresh();
+    };
+    hostContext().eventHub.on(AUTO_SYNC_UPDATED_EVENT, this.autoSyncListener);
+  }
+
+  aboutToDisappear(): void {
+    const listener = this.autoSyncListener;
+    if (listener !== null) {
+      hostContext().eventHub.off(AUTO_SYNC_UPDATED_EVENT, listener);
+      this.autoSyncListener = null;
+    }
+  }
 
   /** 当前列表（已过滤、已按有效时间升序），index 为原始数组下标 */
   @State todoList: IndexedTodoItem[] = [];
@@ -181,12 +199,6 @@ struct TodoPage {
 
   pad2(value: number): string {
     return value.toString().padStart(2, '0');
-  }
-
-  /** 毫秒时间戳 → 'M-d HH:mm' */
-  formatTime(ts: number): string {
-    const d = new Date(ts);
-    return `${d.getMonth() + 1}-${d.getDate()} ${this.pad2(d.getHours())}:${this.pad2(d.getMinutes())}`;
   }
 
   /** 'yyyy-MM-dd' + 时分 → 毫秒时间戳 */
@@ -463,10 +475,13 @@ struct TodoPage {
     } as TodoItem;
   }
 
-  /** 切换完成状态 */
-  toggleDone(indexed: IndexedTodoItem): void {
+  /** 按勾选框上报值写完成状态；值未变化时不落存储，避免 select 回填事件造成振荡 */
+  setDone(indexed: IndexedTodoItem, done: boolean): void {
+    if (indexed.item.done === done) {
+      return;
+    }
     const item = this.copyItem(indexed.item);
-    item.done = !item.done;
+    item.done = done;
     updateItem(indexed.index, item);
     this.refresh();
   }
@@ -531,21 +546,6 @@ struct TodoPage {
     return $r('app.color.green');
   }
 
-  /** 条目的时间描述文本 */
-  timeDescription(item: TodoItem): string {
-    if (item.type === TodoType.Assignment) {
-      return item.ddl !== undefined ? `截止时间 ${this.formatTime(item.ddl)}` : '';
-    }
-    const parts: string[] = [];
-    if (item.beginTime !== undefined) {
-      parts.push(`始 ${this.formatTime(item.beginTime)}`);
-    }
-    if (item.endTime !== undefined) {
-      parts.push(`止 ${this.formatTime(item.endTime)}`);
-    }
-    return parts.join('  ');
-  }
-
   /** 课程筛选下拉的选项（首项为“全部课程”） */
   filterSelectOptions(): SelectOption[] {
     const options: SelectOption[] = [{ value: '全部课程' } as SelectOption];
@@ -591,7 +591,7 @@ struct TodoPage {
         .select(indexed.item.done)
         .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
         .onChange((value: boolean) => {
-          this.toggleDone(indexed);
+          this.setDone(indexed, value);
         });
 
       Column({ space: 5 }) {
@@ -647,8 +647,8 @@ struct TodoPage {
             }
           }
 
-          if (this.timeDescription(indexed.item) !== '') {
-            Text(this.timeDescription(indexed.item))
+          if (todoTimeDescription(indexed.item, '截止时间') !== '') {
+            Text(todoTimeDescription(indexed.item, '截止时间'))
               .fontSize(12)
               .fontColor(!indexed.item.done && getEffectiveTime(indexed.item) <= Date.now() ?
                 $r('app.color.red') : $r('app.color.normal_text'))
@@ -1200,7 +1200,7 @@ struct TodoPage {
         preferType: SheetType.CENTER,
         showClose: false,
         scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-        backgroundColor: '#0000',
+        backgroundColor: Color.Transparent,
         blurStyle: BlurStyle.Regular,
         onWillDismiss: (dismissAction: DismissSheetAction) => {
           this.requestCloseEditor(dismissAction);

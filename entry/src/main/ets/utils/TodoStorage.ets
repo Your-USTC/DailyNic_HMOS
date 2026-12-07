@@ -1,4 +1,5 @@
 import { fileIo } from '@kit.CoreFileKit';
+import { createAutoBackup, removeAutoBackup } from './AutoBackup';
 
 /**
  * 待办管理器数据模型与本地存储。
@@ -159,6 +160,11 @@ function flushTodo(): void {
   }
 }
 
+/** 自动更新写盘前把当前文件备份为 todoData.json.autobak（只保留一份） */
+export function backupAutoBak(): void {
+  createAutoBackup(todoFilePath, 'TodoStorage');
+}
+
 export function getItems(): TodoItem[] {
   return loadTodo();
 }
@@ -206,11 +212,22 @@ export function removeItem(index: number): void {
 }
 
 /**
- * 清除全部待办数据（用于故障恢复页面）。
+ * 清除全部待办数据、附图及自动备份（用于故障恢复页面与导入覆盖）。
  */
 export function clearTodoData(): void {
   todoCache = [];
   flushTodo();
+  removeAutoBackup(todoFilePath, 'TodoStorage');
+  try {
+    if (fileIo.accessSync(todoImageDir)) {
+      const names: string[] = fileIo.listFileSync(todoImageDir);
+      for (let i = 0; i < names.length; i++) {
+        fileIo.unlinkSync(`${todoImageDir}/${names[i]}`);
+      }
+    }
+  } catch (e) {
+    console.error('TodoStorage: failed to clear image dir:', JSON.stringify(e));
+  }
 }
 
 /**
@@ -249,6 +266,32 @@ export function getOverdue(timestamp: number): IndexedTodoItem[] {
  */
 export function getEffectiveTime(item: TodoItem): number {
   return item.beginTime ?? item.endTime ?? item.ddl ?? UNSET_TIME;
+}
+
+/** 毫秒时间戳 → 'M-d HH:mm' */
+export function formatTodoTime(ts: number): string {
+  const d = new Date(ts);
+  const pad = (n: number): string => (n < 10 ? '0' + n : '' + n);
+  return `${d.getMonth() + 1}-${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/**
+ * 条目的时间描述文本，无时间时返回空串。
+ * @param item 待办/作业条目
+ * @param ddlLabel 作业 DDL 的标签，首页用 'DDL'，待办页用 '截止时间'
+ */
+export function todoTimeDescription(item: TodoItem, ddlLabel: string = 'DDL'): string {
+  if (item.type === TodoType.Assignment) {
+    return item.ddl !== undefined ? `${ddlLabel} ${formatTodoTime(item.ddl)}` : '';
+  }
+  const parts: string[] = [];
+  if (item.beginTime !== undefined) {
+    parts.push(`始 ${formatTodoTime(item.beginTime)}`);
+  }
+  if (item.endTime !== undefined) {
+    parts.push(`止 ${formatTodoTime(item.endTime)}`);
+  }
+  return parts.join('  ');
 }
 
 /**

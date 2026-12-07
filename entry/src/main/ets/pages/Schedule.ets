@@ -10,7 +10,8 @@ import UnifiedPreferences, { millisecondsPerWeek } from '../utils/UnifyPreferenc
 import BackgroundImage, { presetColor } from '../utils/BgImageManager';
 import RenameDialog from '../view/RenameDialog';
 import { JSON } from '@kit.ArkTS';
-import { currentScheduleVersion, FULL_TIME_FORMAT } from '../constants/BasicConstants';
+import { currentScheduleVersion, FULL_TIME_FORMAT, hostContext } from '../constants/BasicConstants';
+import { AUTO_SYNC_UPDATED_EVENT } from '../utils/sync/AutoSyncManager';
 import MessageDialog from '../view/MessageDialog';
 
 interface PopupOnStateChangeInfo {
@@ -51,6 +52,7 @@ struct Schedule {
   @State timeLineFraction: number = 0; // 当前时刻在课表纵向上的位置（0~1）
   @State timeLineLeftPercent: number = 12.5; // 时刻线左端位置，即今天所在列
   private timeLineTimer: number = -1;
+  private autoSyncListener: ((sourceId: string) => void) | null = null;
 
   msgDialogController?: CustomDialogController;
   @State showXiuHint: boolean = false;
@@ -724,12 +726,12 @@ struct Schedule {
                   if (idx < 0) {
                     return;
                   }
-                  const currentTime: Date = new Date();
-                  const currentTimestamp: number = currentTime.getTime();
+                  const currentTimestamp: number = Date.now();
+                  const sourceBeginTime: number = this.semesters[idx].beginTime;
                   if (idx === this.displayTerm)
-                    ScheduleManager.newSemester(this.displayName + '_副本', '从「' + this.displayName + '」复制', currentTime.setHours(0, 0, 0, 0) - 86400000 * currentTime.getDay(), currentTimestamp, undefined, this.thisWeekSchedule);
+                    ScheduleManager.newSemester(this.displayName + '_副本', '从「' + this.displayName + '」复制', sourceBeginTime, currentTimestamp, undefined, this.thisWeekSchedule);
                   else
-                    ScheduleManager.newSemester(this.semesters[idx].name + '_副本', '从「' + this.semesters[idx].name + '」复制', currentTime.setHours(0, 0, 0, 0) - 86400000 * currentTime.getDay(), currentTimestamp, undefined, ScheduleStorage.getCourses(this.semesters[idx].createTime));
+                    ScheduleManager.newSemester(this.semesters[idx].name + '_副本', '从「' + this.semesters[idx].name + '」复制', sourceBeginTime, currentTimestamp, undefined, ScheduleStorage.getCourses(this.semesters[idx].createTime));
                   ScheduleManager.switchTempSemester(ScheduleManager.semesters.length - 1);
                   this.initSchedule();
                   this.refreshGrid();
@@ -925,12 +927,22 @@ struct Schedule {
   aboutToAppear(): void {
     this.updateTimeLine();
     this.timeLineTimer = setInterval(() => this.updateTimeLine(), 60000); // 每60秒刷新一次
+    this.autoSyncListener = (_sourceId: string): void => {
+      this.initSchedule();
+      this.refreshGrid();
+    };
+    hostContext().eventHub.on(AUTO_SYNC_UPDATED_EVENT, this.autoSyncListener);
   }
 
   aboutToDisappear(): void {
     if (this.timeLineTimer !== -1) {
       clearInterval(this.timeLineTimer);
       this.timeLineTimer = -1;
+    }
+    const listener = this.autoSyncListener;
+    if (listener !== null) {
+      hostContext().eventHub.off(AUTO_SYNC_UPDATED_EVENT, listener);
+      this.autoSyncListener = null;
     }
   }
 
@@ -1216,11 +1228,11 @@ struct Schedule {
         .onActionEnd(() => UnifiedPreferences.putSync('GridHeight', this.gridHeight))
       )
     }
-    .backgroundColor(BackgroundImage.showImage ? '#0000' : $r('app.color.normal_background'))
+    .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
     .hideBackButton(true)
     .title({ builder: this.customTitle(), height: 98 }, {
       backgroundBlurStyle: BackgroundImage.blurLevel,
-      backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : '#0000')
+      backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : Color.Transparent)
     })
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
@@ -1260,7 +1272,7 @@ struct Schedule {
               preferType: SheetType.CENTER,
               showClose: false,
               scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-              backgroundColor: '#0000',
+              backgroundColor: Color.Transparent,
               blurStyle: BlurStyle.Regular,
               onAppear: () => {
                 this.showColorHint = UnifiedPreferences.getBoolSync('ShowColorHint', true);
@@ -1303,7 +1315,7 @@ struct Schedule {
           preferType: SheetType.CENTER,
           showClose: false,
           scrollSizeMode: ScrollSizeMode.FOLLOW_DETENT,
-          backgroundColor: '#0000',
+          backgroundColor: Color.Transparent,
           blurStyle: BlurStyle.Regular
         })
 
@@ -1322,7 +1334,7 @@ struct Schedule {
           .bindSheet($$this.showConflictClass, this.ConflictClass(), {
             detents: [SheetSize.LARGE, SheetSize.MEDIUM],
             preferType: SheetType.POPUP,
-            backgroundColor: '#0000',
+            backgroundColor: Color.Transparent,
             blurStyle: BlurStyle.Regular,
             showClose: false,
             enableOutsideInteractive: false,
@@ -1752,7 +1764,7 @@ struct Schedule {
                 .width('100%')
                 .selectAll(true);
               Circle()
-                .fill(this.isColorLegal ? this.classColor : '#0000')
+                .fill(this.isColorLegal ? this.classColor : Color.Transparent)
                 .width(32)
                 .height(32)
                 .offset({ x: -4 })

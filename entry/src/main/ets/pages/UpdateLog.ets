@@ -46,13 +46,11 @@ struct UpdateLog {
       .layoutWeight(1)
 
       Row() {
-        Checkbox()
-          .onChange((value: boolean) => {
-            this.agreePolitic = value;
-          })
+        Toggle({ isOn: $$this.agreePolitic, type: ToggleType.Checkbox })
         Text() {
           Span($r('app.string.updated_privacy_policy'))
             .fontColor($r('app.color.red'))
+            .onClick(() => this.agreePolitic = !this.agreePolitic)
           Span($r('app.string.terms_of_use_and_privacy_policy'))
             .fontColor($r('app.color.active_text'))
             .onClick(() => {

@@ -1,5 +1,4 @@
 
-import { CounterComponent, CounterType } from '@kit.ArkUI';
 import { customizeClick, gIndex_to_pic, getClickCount } from '../utils/FunctionOrder';
 import { LINK, MultiLink } from '../constants/Links';
 import { refreshFunc, mostUsedFunc } from '../utils/FunctionOrder';
@@ -12,6 +11,7 @@ export default struct CustomClick {
   gridIndex: number = 0;
   index: number = 0;
   clickTimes: number = 0;
+  private inputNum: string = '';
   @Link copyMostUsedFunc: MultiLink[];
 
   build() {
@@ -25,19 +25,21 @@ export default struct CustomClick {
           .fontSize(20)
           .fontWeight(FontWeight.Bold)
           .maxLines(1)
-          .layoutWeight(1)
+          .constraintSize({ maxWidth: '50%' })
           .textOverflow({ overflow: TextOverflow.Ellipsis });
 
-        CounterComponent({
-          options: {
-            type: CounterType.INLINE,
-            inlineOptions: {
-              value: getClickCount(this.gridIndex, this.index),
-              min: 0, step: 1, max: 2147483647,
-              onChange: (value: number) => { this.clickTimes = value; }
-            }
-          }
-        })
+        TextInput({ placeholder: this.clickTimes.toString() })
+          .layoutWeight(1)
+          .textAlign(TextAlign.End)
+          .backgroundColor(Color.Transparent)
+          .type(InputType.Number)
+          .selectAll(true)
+          .padding({ left: 0, right: 4, top: 0, bottom: 0 })
+          .borderRadius(0)
+          .selectionMenuHidden(true)
+          .maxLength(10)
+          .onChange((value: string) => this.inputNum = value)
+        Text('次')
       }
       .width('97%')
       .margin({ bottom: 5 })
@@ -58,9 +60,15 @@ export default struct CustomClick {
           .width('50%')
           .backgroundColor(presetColor[BackgroundImage.themeColor].accentColor)
           .onClick(() => {
-            customizeClick(this.gridIndex, this.index, this.clickTimes);
-            refreshFunc(); // 刷新点击次数显示
-            this.copyMostUsedFunc = mostUsedFunc;
+            if (this.inputNum !== '') {
+              let v = Number(this.inputNum);
+              if (Number.isFinite(v)) {
+                if (v > 2147483647) v = 2147483647; // TextInput InputType.Number 保证是非负整数
+                customizeClick(this.gridIndex, this.index, v);
+                refreshFunc(); // 刷新点击次数显示
+                this.copyMostUsedFunc = mostUsedFunc;
+              }
+            }
             this.dialogController.close();
           })
       }

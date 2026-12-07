@@ -3,7 +3,8 @@ import * as tools from '../utils/tools'
 import examManager, { areExamAttributesEqual } from '../utils/ExamManager';
 import { examAttribute } from '../utils/ExamStorage';
 import BackgroundImage, { presetColor } from '../utils/BgImageManager';
-import { FULL_TIME_FORMAT } from '../constants/BasicConstants';
+import { FULL_TIME_FORMAT, hostContext } from '../constants/BasicConstants';
+import { AUTO_SYNC_UPDATED_EVENT } from '../utils/sync/AutoSyncManager';
 import MessageDialog from '../view/MessageDialog';
 
 @Builder
@@ -18,6 +19,7 @@ struct ExamDetail {
   context: UIContext = this.getUIContext();
   @State examInfo: examAttribute[] = [];
   @State currentTime: Date = new Date();
+  private autoSyncListener: ((sourceId: string) => void) | null = null;
 
   msgDialogController?: CustomDialogController;
   /**
@@ -338,6 +340,7 @@ struct ExamDetail {
       action: () => {
         this.oriExamInfo = {
           id: '',
+          source: 'manual',
           type: '',
           name: '',
           importance: 5,
@@ -351,6 +354,7 @@ struct ExamDetail {
         };
         this.newExamInfo = {
           id: '',
+          source: 'manual',
           type: '',
           name: '',
           importance: 5,
@@ -394,6 +398,23 @@ struct ExamDetail {
     }
   ]
 
+  aboutToAppear(): void {
+    this.autoSyncListener = (_sourceId: string): void => {
+      examManager.readStoredExam();
+      this.examInfo = examManager.allExamInfo;
+      this.currentTime = new Date();
+    };
+    hostContext().eventHub.on(AUTO_SYNC_UPDATED_EVENT, this.autoSyncListener);
+  }
+
+  aboutToDisappear(): void {
+    const listener = this.autoSyncListener;
+    if (listener !== null) {
+      hostContext().eventHub.off(AUTO_SYNC_UPDATED_EVENT, listener);
+      this.autoSyncListener = null;
+    }
+  }
+
   pathStack: NavPathStack = new NavPathStack();
   build() {
     NavDestination() {
@@ -420,7 +441,7 @@ struct ExamDetail {
           .height('80%')
           .justifyContent(FlexAlign.Center);
         } else {
-          List() {
+          List({ space: 12 }) {
             ForEach(this.examInfo, (singleExam: examAttribute) => {
               ListItem() {
                 Row() {
@@ -495,13 +516,13 @@ struct ExamDetail {
               }
               .width('100%')
               .padding({ top: 10, bottom: 10, left: 16, right: 16 })
-              .margin({ top: 8, bottom: 6 })
               .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : undefined)
               .backgroundBlurStyle(BackgroundImage.blurLevel)
               .borderRadius(20)
               .onClick(() => {
                 this.oriExamInfo = {
                   id: singleExam.id,
+                  source: singleExam.source,
                   type: singleExam.type,
                   name: singleExam.name,
                   date: singleExam.date,
@@ -515,6 +536,7 @@ struct ExamDetail {
                 };
                 this.newExamInfo = {
                   id: singleExam.id,
+                  source: singleExam.source,
                   type: singleExam.type,
                   name: singleExam.name,
                   date: singleExam.date,
@@ -543,7 +565,7 @@ struct ExamDetail {
           .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
           .padding({ left: 12, right: 12 })
-          .contentStartOffset(4)
+          .contentStartOffset(12)
           .contentEndOffset(12)
         }
       }
@@ -556,7 +578,7 @@ struct ExamDetail {
         preferType: SheetType.CENTER,
         showClose: false,
         scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-        backgroundColor: '#0000',
+        backgroundColor: Color.Transparent,
         blurStyle: BlurStyle.Regular,
         onWillDismiss: ((DismissSheetAction: DismissSheetAction) => {
           if (this.startHour * 60 + this.startMinute > this.endHour * 60 + this.endMinute) {
@@ -596,7 +618,7 @@ struct ExamDetail {
     })
     .backButtonIcon($r('app.media.close'))
     .menus(this.menuItems)
-    .backgroundColor(BackgroundImage.showImage ? '#0000' : $r('app.color.normal_background'))
+    .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
 
