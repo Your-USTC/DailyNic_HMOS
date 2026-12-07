@@ -666,7 +666,7 @@ struct MockPracticeList {
             detents: [SheetSize.FIT_CONTENT, SheetSize.MEDIUM],
             preferType: SheetType.CENTER,
             showClose: false,
-            backgroundColor: '#0000',
+            backgroundColor: Color.Transparent,
             blurStyle: BlurStyle.Regular,
             title: this.detailSetupView
               ? { title: '开始练习', subtitle: '可选题库中的全部或部分题号' }
@@ -681,7 +681,7 @@ struct MockPracticeList {
         preferType: SheetType.CENTER,
         showClose: false,
         scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-        backgroundColor: '#0000',
+        backgroundColor: Color.Transparent,
         blurStyle: BlurStyle.Regular,
         enableFloatingDragBar: true,
         title: { title: '导入自测卷', subtitle: '选择数据起始行并指定各列含义' }
@@ -693,7 +693,7 @@ struct MockPracticeList {
     })
     .menus(this.menuItems)
     .backButtonIcon($r('app.media.close'))
-    .backgroundColor(BackgroundImage.showImage ? '#0000' : $r('app.color.normal_background'))
+    .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
     })

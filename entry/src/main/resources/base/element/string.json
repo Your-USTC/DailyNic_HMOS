@@ -25,6 +25,18 @@
       "value": "设置"
     },
     {
+      "name": "set_nickname",
+      "value": "昵称："
+    },
+    {
+      "name": "nickname_input_hint",
+      "value": "留空会错过一些彩蛋哦~"
+    },
+    {
+      "name": "not_set",
+      "value": "未设置"
+    },
+    {
       "name": "daily_checkin",
       "value": "每日签到"
     },
@@ -222,7 +234,7 @@
     },
     {
       "name": "delete_background_image",
-      "value": "删除背景图片（重启生效）"
+      "value": "删除背景图片（立刻生效）"
     },
     {
       "name": "delete_avatar_image",
@@ -305,12 +317,8 @@
       "value": "更改主题色"
     },
     {
-      "name": "click_slide_change_color",
-      "value": "也可在虚线框内滑动或轻触任意位置"
-    },
-    {
-      "name": "custom_theme_color_into",
-      "value": "启用「自定义背景图片」并选择「组件模糊」时，标题栏主题色不可用；你仍然可以更改其他区域的主题色"
+      "name": "slide_click",
+      "value": "滑动或轻触"
     },
     {
       "name": "extract_theme_color",
@@ -325,12 +333,32 @@
       "value": "请先选择一张背景图片"
     },
     {
-      "name": "extract_theme_color_done",
-      "value": "已提取主题色 %s，点击右上角「应用更改」生效"
-    },
-    {
       "name": "extract_theme_color_failed",
       "value": "提取主题色失败"
+    },
+    {
+      "name": "pick_theme_colors_button",
+      "value": "选择配色"
+    },
+    {
+      "name": "pick_theme_colors",
+      "value": "选择三种主题色"
+    },
+    {
+      "name": "theme_slot_accent",
+      "value": "适中色"
+    },
+    {
+      "name": "theme_slot_light_bg",
+      "value": "浅色标题背景"
+    },
+    {
+      "name": "theme_slot_dark_bg",
+      "value": "深色标题背景"
+    },
+    {
+      "name": "pick_theme_colors_apply",
+      "value": "选好后点击右上角 \udb80\udc13 生效"
     },
     {
       "name": "ok_and_apply",
@@ -662,7 +690,7 @@
     },
     {
       "name": "no_class_today",
-      "value": "今天没有课程喵~ 好好休息一下吧。"
+      "value": "今天没有课程哦~好好休息一下吧。"
     },
     {
       "name": "no_class_term_not_start",
@@ -861,7 +889,7 @@
       "value": "form_description"
     },
     {
-      "name": "welcome_to_your_ustc",
+      "name": "welcome_to_app",
       "value": "\uD83D\uDC4B欢迎来到「妮可之记」!\uD83D\uDC4B"
     },
     {
@@ -886,7 +914,7 @@
     },
     {
       "name": "runtime_error",
-      "value": "(\uff61\u2022\u0301\ufe3f\u2022\u0300\uff61)\n上次运行时可能发生了错误，你可以："
+      "value": "(\uff61\u2022\u0301\ufe3f\u2022\u0300\uff61)\n上次运行时可能发生了错误，你可以删除："
     },
     {
       "name": "dangerous_behavior",
@@ -901,14 +929,6 @@
       "value": "导出课表到文件"
     },
     {
-      "name": "import_exam",
-      "value": "从剪贴板导入考试"
-    },
-    {
-      "name": "export_exam",
-      "value": "导出考试到剪贴板"
-    },
-    {
       "name": "import_success",
       "value": "导入成功"
     },
@@ -917,36 +937,60 @@
       "value": "导入失败"
     },
     {
-      "name": "delete_preference",
-      "value": "删除首选项"
+      "name": "data_module_schedule",
+      "value": "课程表"
     },
     {
-      "name": "delete_exam_info",
-      "value": "删除考试信息"
+      "name": "data_module_exam",
+      "value": "考试信息"
     },
     {
-      "name": "delete_schedule",
-      "value": "删除课程表"
+      "name": "data_module_todo",
+      "value": "待办与作业"
     },
     {
-      "name": "click_again_to_delete",
-      "value": "再次点击以确认"
+      "name": "data_module_preference",
+      "value": "首选项"
+    },
+    {
+      "name": "delete_module_or_not",
+      "value": "确定要删除「%s」吗？此操作不可撤销。"
+    },
+    {
+      "name": "import_data",
+      "value": "导入"
+    },
+    {
+      "name": "export_data",
+      "value": "导出"
+    },
+    {
+      "name": "import_all_data",
+      "value": "导入备份"
+    },
+    {
+      "name": "export_all_data",
+      "value": "导出全部"
+    },
+    {
+      "name": "data_archive_hint",
+      "value": "导入会覆盖已有数据"
+    },
+    {
+      "name": "export_success",
+      "value": "已导出"
+    },
+    {
+      "name": "data_archive_failed",
+      "value": "备份操作失败"
+    },
+    {
+      "name": "data_archive_unknown_error",
+      "value": "未知错误，请重试"
     },
     {
       "name": "normal_restart",
-      "value": "\uDB80\uDC37 尝试正常重新启动"
-    },
-    {
-      "name": "import_from_clipboard_failed",
-      "value": "格式不正确 \u2022\u1dc4\u0847\u2022\u1dc5  请检查是否复制了完整的字符串"
-    },
-    {
-      "name": "empty_clipboard",
-      "value": "当前剪贴板为空"
-    },
-    {
-      "name": "first_100_char_s",
-      "value": "当前剪贴板前 100 个字符：「%s」"
+      "value": "\uDB80\uDC37 尝试正常重启"
     },
     {
       "name": "contact_developer",
@@ -1029,12 +1073,16 @@
       "value": "分享"
     },
     {
-      "name": "developer_list",
-      "value": "开发者\n25-微-祝一铭\n25-计-李铭承\n25-少-杜思成"
+      "name": "main_developer_list",
+      "value": "主要开发者\n25-微-祝一铭"
     },
     {
       "name": "special_thanks",
       "value": "特别鸣谢\n21-少物-孙旭磊"
+    },
+    {
+      "name": "legacy_developer_list",
+      "value": "历史版本开发者也包括\n25-计-李铭承 25-少-杜思成"
     },
     {
       "name": "credits",
@@ -1043,14 +1091,6 @@
     {
       "name": "beian_info",
       "value": "浙ICP备2022018221号-4A"
-    },
-    {
-      "name": "copy_success",
-      "value": "已复制到剪贴板"
-    },
-    {
-      "name": "copy_failed",
-      "value": "复制失败 \u252d\u252e\ufe4f\u252d\u252e"
     },
     {
       "name": "save_image_success",
@@ -1122,7 +1162,7 @@
     },
     {
       "name": "input_account_info",
-      "value": "你可以在此处填写统一身份认证账号和密码，以便需要登录时为你自动填充并登录。人家是不是超级贴心 (≥▽≤)\n如需二次验证，请勾选「信任此设备」。所有信息均加密保存在本地，我们不会将任何个人信息上传到任何服务器。"
+      "value": "你可以在此处填写统一身份认证账号和密码，以便需要时为你自动填充并登录。人家是不是超级贴心 (≥▽≤)\n如需二次验证，请勾选「信任此设备」。所有信息均加密存于本地，我们不会上传任何个人信息。\n昵称仅用于对你的称呼，与统一身份认证账号无关。"
     },
     {
       "name": "delete_account_or_not",
@@ -1181,6 +1221,10 @@
       "value": "显示待办事项"
     },
     {
+      "name": "show_second_class_on_start_page",
+      "value": "显示第二课堂卡片"
+    },
+    {
       "name": "not_specify",
       "value": "不指定"
     },
@@ -1191,6 +1235,10 @@
     {
       "name": "search_function_placeholder",
       "value": "搜索：名称 / 链接 / 别名"
+    },
+    {
+      "name": "auto_update",
+      "value": "自动更新数据"
     }
   ]
 }

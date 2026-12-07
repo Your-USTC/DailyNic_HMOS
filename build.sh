@@ -37,12 +37,44 @@ export DEVECO_SDK_HOME="$DEVECO_HOME/sdk"
 export JAVA_HOME="$DEVECO_HOME/jbr"
 export PATH="$(cygpath -u "$DEVECO_HOME/jbr/bin"):$PATH"
 
+# 已确认真机无害的 ArkTS 告警类别，默认从构建输出中过滤（仅显示层面，不影响编译结果）
+# 设 SHOW_ARKTS_WARN=1 ./build.sh 可查看全部告警
+SUPPRESS_PATTERN='Function may throw exceptions|has been deprecated|The system capacity of this api|To use this API, you need to apply for the permissions|@BuilderParam. attribute'
+
+filter_arkts_warn() {
+  if [ "${SHOW_ARKTS_WARN:-0}" = "1" ]; then
+    cat
+    return
+  fi
+  awk -v re="$SUPPRESS_PATTERN" '
+    /ArkTS:WARN File:/ {
+      header = $0
+      if ((getline msg) > 0) {
+        if (msg ~ re) { hidden++; next }
+        print header
+        print msg
+      } else {
+        print header
+      }
+      next
+    }
+    { print }
+    END {
+      if (hidden > 0) printf "（已屏蔽 %d 条已知无害的 ArkTS 告警，SHOW_ARKTS_WARN=1 可查看全部）\n", hidden
+    }
+  '
+}
+
 run_build() {
-  "$HVIGORW" "$@" --mode module -p module=entry@default -p product=default -p debuggable=true assembleHap
+  "$HVIGORW" "$@" --mode module -p module=entry@default -p product=default -p debuggable=true assembleHap 2>&1 \
+    | filter_arkts_warn
+  return ${PIPESTATUS[0]}
 }
 
 run_build_no_daemon() {
-  "$HVIGORW" --no-daemon "$@" --mode module -p module=entry@default -p product=default -p debuggable=true assembleHap
+  "$HVIGORW" --no-daemon "$@" --mode module -p module=entry@default -p product=default -p debuggable=true assembleHap 2>&1 \
+    | filter_arkts_warn
+  return ${PIPESTATUS[0]}
 }
 
 echo "== 开始构建 entry 模块 =="

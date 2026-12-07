@@ -67,7 +67,7 @@ class FormDataClass {
         const item = entry.item;
         return {
           text: (item.course ? item.course + '：' : '') + item.text,
-          timeDesc: this.todoTimeDescription(item),
+          timeDesc: TodoStorage.todoTimeDescription(item, 'DDL'),
           overdue: TodoStorage.getEffectiveTime(item) <= this.currentTime,
           priority: item.priority ?? 0,
           isAssignment: item.type === TodoStorage.TodoType.Assignment,
@@ -77,28 +77,6 @@ class FormDataClass {
       this.count = this.todoList.length;
     }
     this.lastRefresh = '上次刷新: ' + currentTime.toLocaleString('zh-cn', { month: 'short', day: 'numeric', hour: '2-digit', minute: 'numeric', hourCycle: i18n.System.is24HourClock() ? 'h23' : 'h12' });
-  }
-
-  /** 毫秒时间戳 → 'M-d HH:mm'（与 Todo 页面保持一致） */
-  private todoFormatTime(ts: number): string {
-    const d = new Date(ts);
-    const pad = (n: number): string => (n < 10 ? '0' + n : '' + n);
-    return `${d.getMonth() + 1}-${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  }
-
-  /** 条目的时间描述文本（与 Todo 页面保持一致） */
-  private todoTimeDescription(item: TodoStorage.TodoItem): string {
-    if (item.type === TodoStorage.TodoType.Assignment) {
-      return item.ddl !== undefined ? `DDL ${this.todoFormatTime(item.ddl)}` : '';
-    }
-    const parts: string[] = [];
-    if (item.beginTime !== undefined) {
-      parts.push(`始 ${this.todoFormatTime(item.beginTime)}`);
-    }
-    if (item.endTime !== undefined) {
-      parts.push(`止 ${this.todoFormatTime(item.endTime)}`);
-    }
-    return parts.join('  ');
   }
 }
 

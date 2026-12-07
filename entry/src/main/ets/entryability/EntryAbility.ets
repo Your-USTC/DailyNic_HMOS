@@ -8,6 +8,11 @@ import * as FunctionOrder from '../utils/FunctionOrder';
 import * as ScheduleStorage from '../utils/ScheduleStorage';
 import * as ExamStorage from '../utils/ExamStorage';
 import * as TodoStorage from '../utils/TodoStorage';
+import * as SecondClassStorage from '../utils/SecondClassStorage';
+import * as SecondClassReminder from '../utils/SecondClassReminder';
+import * as SyncStatusStorage from '../utils/sync/SyncStatusStorage';
+import AutoSyncManager from '../utils/sync/AutoSyncManager';
+import ScheduleManager from '../utils/Classes/ScheduleManager';
 import { migrate } from '../utils/MigrationManager';
 import BackgroundImage from '../utils/BgImageManager';
 
@@ -26,8 +31,14 @@ export default class EntryAbility extends UIAbility {
     ScheduleStorage.init(this.context);
     ExamStorage.init(this.context);
     TodoStorage.init(this.context);
+    SecondClassStorage.init(this.context);
+    SecondClassReminder.init(this.context);
+    SyncStatusStorage.init(this.context);
+    AutoSyncManager.init(this.context);
     BackgroundImage.init(this.context);
     migrate();
+    // 静态导入会让单例在本 Ability 模块加载时（存储 init 之前）就构造，那时无法读盘，需在此显式初始化
+    ScheduleManager.init();
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onCreate');
     if (want?.parameters?.router) {
       this.routerPath = want.parameters.router.toString();
@@ -101,6 +112,8 @@ export default class EntryAbility extends UIAbility {
   onBackground(): void {
     // Ability has back to background
     UnifiedPreferences.putSync('FaultOccurred', false);
+    // 同步期间进入后台：取消在途请求，不写半成品，下次冷启动重跑
+    AutoSyncManager.cancel();
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onBackground');
   }
 }

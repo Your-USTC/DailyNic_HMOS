@@ -1,4 +1,6 @@
 import { webview } from '@kit.ArkWeb';
+import { picker, fileUri } from '@kit.CoreFileKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import BackgroundImage from '../utils/BgImageManager';
 import PasswordDialog from '../view/PasswordDialog';
 import accountInfoProvider from '../utils/Encryption';
@@ -6,6 +8,10 @@ import { fillInformationJS } from '../utils/tools';
 import UnifiedPreferences, { PASSWORD_KEY, REMIND_KEY, UID_KEY } from '../utils/UnifyPreference';
 import { ExceptionPrompt, MarginType } from '@kit.ArkUI';
 import { addItem, TodoItem, TodoType, SubmitChannel, DEFAULT_PRIORITY } from '../utils/TodoStorage';
+import { hostContext } from '../constants/BasicConstants';
+import { HdsSnackBar, SnackBarOperationType } from '@kit.UIDesignKit';
+
+let eachDownloadPercent = new Map<string, number>();
 
 /**
  * BB 作业上传页面提取出的作业信息，导入时由本页直接组装为待办写入 TodoStorage。
@@ -79,6 +85,7 @@ export function GHWBuilder(name: string) {
 @Component
 struct HomeworkImportPage {
   webviewController: webview.WebviewController = new webview.WebviewController();
+  downloadDelegate: webview.WebDownloadDelegate = new webview.WebDownloadDelegate();
   pathStack: NavPathStack = new NavPathStack();
   webAutoDarkMode: boolean = UnifiedPreferences.getBoolSync('webAutoDarkMode', true);
   haveTriedLogin: boolean = false;
@@ -95,6 +102,9 @@ struct HomeworkImportPage {
   @State loadingProgress: number = 0;
   @State loadError: string = '';
   @State showGetHint: boolean = true;
+  @State downloadPercent: number = 100;
+  @State downloadItemNum: number = 0;
+  @State downloadItemTotal: number = 0;
 
   /** 执行页面脚本提取作业信息，直接写入待办存储；页面停留以便连续导入多个作业 */
   importHomework(): void {
@@ -224,13 +234,62 @@ struct HomeworkImportPage {
           .darkMode(this.webAutoDarkMode ? WebDarkMode.Auto : WebDarkMode.Off)
           .forceDarkAccess(this.webAutoDarkMode)
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? undefined : '#0000')
+          .backgroundColor(BackgroundImage.blurLevel === undefined ? undefined : Color.Transparent)
           .onErrorReceive((event) => {
             // Only handle loading errors of the main framework to avoid duplicate processing of errors in sub-resources
             this.loadError = event.error.getErrorInfo();
           })
           .onProgressChange((event) => {
             this.loadingProgress = event.newProgress;
+          })
+          .onControllerAttached(() => {
+            try {
+              this.downloadDelegate.onBeforeDownload((webDownloadItem: webview.WebDownloadItem) => {
+                this.downloadItemNum++;
+                this.downloadItemTotal++;
+                getDownloadPathFromPicker().then((downloadPath) => {
+                  webDownloadItem.start(downloadPath + '/' + webDownloadItem.getSuggestedFileName());
+                });
+              })
+              this.downloadDelegate.onDownloadUpdated((webDownloadItem: webview.WebDownloadItem) => {
+                eachDownloadPercent.set(webDownloadItem.getGuid(), webDownloadItem.getPercentComplete());
+                this.downloadPercent = 0;
+                if (this.downloadItemTotal !== 0)
+                  for (const value of eachDownloadPercent.values())
+                    this.downloadPercent += value / this.downloadItemTotal;
+              })
+              this.downloadDelegate.onDownloadFailed((webDownloadItem: webview.WebDownloadItem) => {
+                this.getUIContext().getPromptAction().showToast({ message: $r('app.string.download_failed_s', webDownloadItem.getLastErrorCode()) })
+              })
+              this.downloadDelegate.onDownloadFinish((webDownloadItem: webview.WebDownloadItem) => {
+                this.downloadItemNum--;
+                if (this.downloadItemNum === 0) {
+                  eachDownloadPercent.clear();
+                  this.downloadItemTotal = 0;
+                  new HdsSnackBar(this.getUIContext()).show(
+                    { icon: $r('sys.symbol.checkmark_circle') },
+                    {
+                      title: $r('app.string.download_finish'),
+                      content: $r('app.string.whether_open_file_manager')
+                    },
+                    {
+                      operationType: SnackBarOperationType.TEXT_WITH_CLOSE,
+                      content: $r('app.string.yes'),
+                      onContentClick: () => {
+                        try {
+                          hostContext().openLink('filemanager://openDirectory', { parameters: { 'fileUri': 'file://docs' + webDownloadItem.getFullPath() } });
+                        } catch (paramError) {
+                          console.error(`Failed to start link. Code is ${paramError.code}, message is ${paramError.message}`);
+                        }
+                      }
+                    }
+                  );
+                }
+              })
+              this.webviewController.setDownloadDelegate(this.downloadDelegate);
+            } catch (error) {
+              console.error(`ErrorCode: ${(error as BusinessError).code},  Message: ${(error as BusinessError).message}`);
+            }
           })
           .onPageBegin(() => {
             this.loadError = '';
@@ -312,26 +371,45 @@ struct HomeworkImportPage {
           .height(5)
           .startPoint([0, 0])
           .backgroundColor($r('app.color.pink'));
-        Row({ space: 5 }) {
-          LoadingProgress()
-            .width(45)
-            .height(45)
-            .color($r('app.color.pink'));
-          Text($r('app.string.loading'))
-            .fontColor($r('app.color.pink'));
+        Row() {
+          Row({ space: 5 }) {
+            LoadingProgress()
+              .width(45)
+              .height(45)
+              .color($r('app.color.pink'));
+            Text($r('app.string.loading'))
+              .fontColor($r('app.color.pink'));
+          }
+          .visibility(this.loadingProgress === 100 ? Visibility.Hidden : Visibility.Visible);
+
+          Row({ space: 5 }) {
+            Text($r('app.string.downloading_d', this.downloadItemNum))
+              .fontColor($r('app.color.pink'));
+            Progress({ value: this.downloadPercent, total: 100, type: ProgressType.Ring })
+              .color($r('app.color.pink'))
+              .style({ strokeWidth: 4, enableScanEffect: true, shadow: true })
+              .height(30);
+          }
+          .backgroundColor($r('app.color.grid_background'))
+          .borderRadius(20)
+          .padding({ left: 13, top: 5, right: 5, bottom: 5})
+          .visibility(this.downloadItemTotal === 0 ? Visibility.Hidden : Visibility.Visible);
         }
-        .padding({ left: 5, top: 5 })
-        .visibility(this.loadingProgress === 100 ? Visibility.None : Visibility.Visible);
+        .justifyContent(FlexAlign.SpaceBetween)
+        .alignItems(VerticalAlign.Top)
+        .width('100%')
+        .padding({ left: 5, top: 5, right: 5 })
+        .hitTestBehavior(HitTestMode.Transparent);
       }
       .height('100%')
       .width('100%')
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
     }
     .title(this.customTitle(), {
-      backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : '#0000')
+      backgroundColor: (BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : Color.Transparent)
     })
     .hideBackButton(true)
-    .backgroundColor('#0000')
+    .backgroundColor(Color.Transparent)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
@@ -341,4 +419,32 @@ struct HomeworkImportPage {
       return false;
     })
   }
+}
+
+function getDownloadPathFromPicker(): Promise<string> {
+  return new Promise<string>(resolve => {
+    try {
+      const documentSaveOptions = new picker.DocumentSaveOptions();
+      documentSaveOptions.pickerMode = picker.DocumentPickerMode.DOWNLOAD;
+      const documentPicker = new picker.DocumentViewPicker();
+      documentPicker.save(documentSaveOptions).then(async (documentSaveResult: Array<string>) => {
+        if (documentSaveResult.length <= 0) {
+          resolve('');
+          return;
+        }
+        const uriString = documentSaveResult[0];
+        if (!uriString) {
+          resolve('');
+          return;
+        }
+        const uri = new fileUri.FileUri(uriString);
+        resolve(uri.path);
+      }).catch((err: BusinessError) => {
+        console.error(`ErrorCode: ${err.code},  Message: ${err.message}`);
+        resolve('');
+      });
+    } catch (error) {
+      resolve('');
+    }
+  })
 }

@@ -54,7 +54,12 @@ export struct GridComponent {
                 return;
 
               this.gridDialog = new CustomDialogController({
-                builder: CustomClickDialog({ gridIndex: this.gridIndex, index: index, copyMostUsedFunc: this.copyMostUsedFunc }),
+                builder: CustomClickDialog({
+                  gridIndex: this.gridIndex,
+                  index: index,
+                  clickTimes: FunctionOrder.getClickCount(this.gridIndex, index),
+                  copyMostUsedFunc: this.copyMostUsedFunc
+                }),
                 autoCancel: false,
                 gridCount: 4
               });
@@ -84,7 +89,7 @@ export struct GridComponent {
     .margin({ bottom: '16vp' })
     .borderRadius(20)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
-    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
+    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
   }
 
   openMultiLink(linkDetail: MultiLink, linkIndex: number) {
@@ -234,6 +239,7 @@ export struct MostRecentComponent {
                     builder: CustomClickDialog({
                       gridIndex: Number(preName.split('.')[0]),
                       index: Number(preName.split('.')[1]),
+                      clickTimes: FunctionOrder.getClickCount(Number(preName.split('.')[0]), Number(preName.split('.')[1])),
                       copyMostUsedFunc: this.copyMostUsedFunc
                     }),
                     autoCancel: false,
@@ -271,7 +277,7 @@ export struct MostRecentComponent {
     .margin({ bottom: '8vp' })
     .borderRadius(20)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
-    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : '#0000')
+    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
   }
 
 

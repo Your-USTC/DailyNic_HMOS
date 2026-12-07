@@ -84,6 +84,36 @@
       "name": "GetLibrary",
       "pageSourceFile": "src/main/ets/pages/GetLibrary.ets",
       "buildFunction": "GLLibraryBuilder"
+    },
+    {
+      "name": "SyncFallback",
+      "pageSourceFile": "src/main/ets/pages/SyncFallbackPage.ets",
+      "buildFunction": "SyncFallbackBuilder"
+    },
+    {
+      "name": "SyncSettings",
+      "pageSourceFile": "src/main/ets/pages/SyncSettings.ets",
+      "buildFunction": "SyncSettingsBuilder"
+    },
+    {
+      "name": "SecondClassPage",
+      "pageSourceFile": "src/main/ets/pages/SecondClassPage.ets",
+      "buildFunction": "SecondClassBuilder"
+    },
+    {
+      "name": "SecondClassRulePage",
+      "pageSourceFile": "src/main/ets/pages/SecondClassRulePage.ets",
+      "buildFunction": "SecondClassRuleBuilder"
+    },
+    {
+      "name": "SecondClassWeb",
+      "pageSourceFile": "src/main/ets/pages/SecondClassWeb.ets",
+      "buildFunction": "SecondClassWebBuilder"
+    },
+    {
+      "name": "Reserve",
+      "pageSourceFile": "src/main/ets/pages/ReservePage.ets",
+      "buildFunction": "ReserveBuilder"
     }
   ]
 }

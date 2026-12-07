@@ -10,7 +10,18 @@ function pushNewPage(pageName: string, pageInfo: NavPathStack) {
   }
 }
 
-function pushNewUrl(title: ResourceStr, url: string | Resource, pageInfo: NavPathStack) {
+/** 首页跳转：栈中已有该页则回退过去，否则清栈后压入 */
+export function pushIndexPage(pageInfo: NavPathStack, pageName: string, param?: Object) {
+  if (pageInfo.popToName(pageName) !== -1) return;
+  pageInfo.clear();
+  if (param === undefined) {
+    pageInfo.pushPath({ name: pageName });
+  } else {
+    pageInfo.pushPath({ name: pageName, param: param });
+  }
+}
+
+export function pushNewUrl(title: ResourceStr, url: string | Resource, pageInfo: NavPathStack) {
   pageInfo.clear();
   pageInfo.pushPath({ name: "Webview", param: { title: title, url: url } as SimpleLink})
 }

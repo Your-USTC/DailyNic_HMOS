@@ -57,7 +57,7 @@ struct About {
                 })
                 .bindContentCover(this.isShowEggImage, this.EggImage(), ModalTransition.DEFAULT)
 
-              Text($r('app.string.welcome_to_your_ustc'))
+              Text($r('app.string.welcome_to_app'))
                 .fontSize(22)
                 .fontColor($r('app.color.normal_text'))
                 .fontWeight(FontWeight.Bold)
@@ -95,7 +95,7 @@ struct About {
                 detents: [SheetSize.LARGE],
                 preferType: SheetType.CENTER,
                 title: { subtitle: $r('app.string.version', currentAppVersion), title: $r('app.string.update_log') },
-                backgroundColor: '#0000',
+                backgroundColor: Color.Transparent,
                 blurStyle: BlurStyle.Regular
               })
 
@@ -133,17 +133,19 @@ struct About {
               }
 
               Row({ space: 15 }) {
-                Text($r('app.string.developer_list'))
+                Text($r('app.string.main_developer_list'))
                   .textAlign(TextAlign.Center)
                 Text($r('app.string.special_thanks'))
                   .textAlign(TextAlign.Center)
               }
-              .alignItems(VerticalAlign.Top)
               .margin({ top: 15 })
+
+              Text($r('app.string.legacy_developer_list'))
+                .textAlign(TextAlign.Center)
+                .margin({ top: 15 })
 
               Text($r('app.string.credits'))
                 .textAlign(TextAlign.Center)
-                .lineSpacing({ value: 5, unit: LengthUnit.FP })
                 .margin({ top: 15, bottom: 15 })
 
               Text() {
@@ -253,7 +255,7 @@ struct About {
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     }
     .hideTitleBar(true)
-    .backgroundColor(BackgroundImage.showImage ? '#0000' : $r('app.color.normal_background'))
+    .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
       this.getImage();
