@@ -17,14 +17,14 @@ import { fileUri } from '@kit.CoreFileKit';
 import {
   SegmentButton, SegmentButtonOptions, SegmentButtonItemTuple, SymbolGlyphModifier
 } from '@kit.ArkUI';
-import { ImagePreview } from 'module_imagepreview';
+import ImageViewer from '../view/ImageViewer';
 
 /** 提交渠道显示名，下标与 SubmitChannel 枚举值对应 */
 const CHANNEL_NAMES: string[] = ['BB系统', 'QQ', '邮箱', '线上', '线下'];
 
 /**
  * 编辑弹窗草稿中的一张附图。
- * uri 统一用于 Image 展示与 ImagePreview 预览；
+ * uri 统一用于 Image 展示与全屏预览；
  * path 为已保存到私有目录的绝对路径，缺省表示本次新选取、保存时才导入。
  */
 interface DraftImage {
@@ -65,6 +65,31 @@ struct TodoPage {
 
   pathStack: NavPathStack = new NavPathStack();
   msgDialogController?: CustomDialogController;
+  @State private showViewer: boolean = false;
+  private viewerUris: string[] = [];
+  private viewerIndex: number = 0;
+
+  private previewImages(uris: string[], index: number): void {
+    this.viewerUris = uris;
+    this.viewerIndex = index;
+    this.showViewer = true;
+  }
+
+  @Builder
+  imageViewer() {
+    Stack() {
+      ImageViewer({
+        uris: this.viewerUris,
+        startIndex: this.viewerIndex,
+        onClose: () => {
+          this.showViewer = false;
+        }
+      })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
   private autoSyncListener: ((sourceId: string) => void) | null = null;
 
   aboutToAppear(): void {
@@ -679,12 +704,11 @@ struct TodoPage {
                 .draggable(false)
                 .autoResize(true)
                 .margin({ right: 6, top: 2 })
-                // 点击图片进入预览而非编辑弹窗，阻止冒泡到卡片的 onClick
-                .onClick(() =>
-                  ImagePreview.show((indexed.item.imagePaths ?? []).map((p: string): string => fileUri.getUriFromPath(p)), {
-                    startIndex: index,
-                    showIndex: true,
-                    closeOnClickImage: false
+                // 缩略图优先响应单击，避免触发卡片编辑。
+                .priorityGesture(
+                  TapGesture().onAction(() => {
+                    const uris = (indexed.item.imagePaths ?? []).map((p: string): string => fileUri.getUriFromPath(p));
+                    this.previewImages(uris, index);
                   })
                 )
             }, (path: string) => path)
@@ -873,13 +897,7 @@ struct TodoPage {
                       .borderRadius(12)
                       .draggable(false)
                       .autoResize(true)
-                      .onClick(() => ImagePreview.show(
-                        this.draftImages.map((d: DraftImage): string => d.uri),
-                        {
-                          startIndex: index,
-                          showIndex: true,
-                          closeOnClickImage: false
-                        }))
+                      .onClick(() => this.previewImages(this.draftImages.map((d: DraftImage): string => d.uri), index))
                     Text('󰁖')
                       .fontSize(14)
                       .fontColor(Color.White)
@@ -1207,6 +1225,12 @@ struct TodoPage {
         }
       })
     }
+    // 预览绑定到页面，避免与内容 Column 上的编辑半模态共用挂载节点。
+    .bindContentCover($$this.showViewer, this.imageViewer(), {
+      modalTransition: ModalTransition.ALPHA,
+      backgroundColor: Color.Transparent,
+      enableSafeArea: true
+    })
     .title({ main: $r('app.string.todo_card_title'), sub: '尝鲜版' }, {
       backgroundBlurStyle: BackgroundImage.blurLevel,
       backgroundColor: BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : undefined

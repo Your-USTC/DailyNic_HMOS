@@ -37,10 +37,6 @@
           ]
         }
       ]
-    },
-    {
-      "name": "module_imagepreview",
-      "srcPath": "./entry/src/modules/ImagePreview"
     }
   ]
 

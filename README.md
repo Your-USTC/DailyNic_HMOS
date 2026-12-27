@@ -219,6 +219,7 @@ entry/src/
 │       │   ├── CustomClickDialog.ets       // 点击次数设置弹窗
 │       │   ├── RenameDialog.ets            // 重命名弹窗
 │       │   ├── MultiPageMenu.ets           // 多网页切换菜单
+│       │   ├── ImageViewer.ets             // 本地图片预览组件
 │       │   ├── SplitPlaceholder.ets        // 分栏占位组件
 │       │   ├── UpdateInfo.ets              // 更新内容组件
 │       │   └── home/
@@ -232,9 +233,6 @@ entry/src/
 │       ├── class_schedule_daily/           // 「你的课表」卡片
 │       ├── exam_info/                      // 「考试信息」卡片
 │       └── todo_info/                      // 「待办事项」卡片
-│
-└── modules/
-    └── ImagePreview/                       // 本地图片预览组件模块
 ```
 
 </details>
