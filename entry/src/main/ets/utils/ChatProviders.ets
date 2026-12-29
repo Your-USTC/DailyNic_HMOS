@@ -10,6 +10,19 @@ export interface ProviderList {
   active?: Provider;
 }
 
+export class ChatGeneration {
+  cancelled: boolean = false;
+  private resolveStop?: () => void;
+  readonly stopped: Promise<void> = new Promise<void>((resolve) => {
+    this.resolveStop = resolve;
+  });
+
+  stop(): void {
+    this.cancelled = true;
+    this.resolveStop?.();
+  }
+}
+
 class ProviderStore {
   private opening?: Promise<relationalStore.RdbStore>;
 
@@ -92,10 +105,11 @@ class ProviderStore {
   }
 
   async ask(item: Provider, prompt: string, turns: ChatTurn[], question: string,
-    onUpdate: (reply: ChatReply) => void): Promise<ChatReply> {
+    generation: ChatGeneration, onUpdate: (reply: ChatReply) => void): Promise<ChatReply | undefined> {
     const endpoint = chatEndpoint(item.endpoint);
     if (!endpoint || endpoint !== item.endpoint) throw new Error('请检查提供商的 HTTPS 接口地址');
-    const key = await this.credential(item, true).catch(() => '');
+    const key = await Promise.race([this.credential(item, true).catch(() => ''), generation.stopped.then(() => '')]);
+    if (generation.cancelled) return undefined;
     if (!key) throw new Error('请重新选择模型提供商');
     const request = http.createHttp();
     const stream = new ChatStream(item.thinkingMode);
@@ -114,13 +128,19 @@ class ProviderStore {
           onUpdate(stream.preview());
         }, 60);
       });
-      code = await request.requestInStream(endpoint, {
+      const response = request.requestInStream(endpoint, {
         method: http.RequestMethod.POST,
         header: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
         extraData: chatBody(item.model, prompt, turns, question, item.contextTurns, item.thinkingMode, true),
         usingCache: false, maxRedirects: 0, connectTimeout: 15000, readTimeout: 90000
       });
-      if (code === 200) await ended;
+      // destroy() may never emit dataEnd. Let stop release both waits.
+      code = await Promise.race([response, generation.stopped.then(() => 0)]);
+      if (code === 200) await Promise.race([ended, generation.stopped]);
+      if (generation.cancelled) {
+        const partial = stream.preview();
+        return partial.answer ? partial : undefined;
+      }
     } catch {
       throw new Error('连接失败，请检查网络和接口地址');
     } finally {

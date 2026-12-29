@@ -1,5 +1,5 @@
 import { formulaIcons } from '../utils/FormulaIcons';
-import { chatProviders } from '../utils/ChatProviders';
+import { ChatGeneration, chatProviders } from '../utils/ChatProviders';
 import { ChatReply, contextLabel, Provider } from '../utils/ChatProtocol';
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -67,6 +67,7 @@ struct AIChat {
   @State private provider: Provider | undefined = undefined;
   @State private providerReady: boolean = false;
   @State private asking: boolean = false;
+  private generation?: ChatGeneration;
   private pendingTurn?: SavedTurn;
   private pathStack: NavPathStack = new NavPathStack();
   @State private loading: boolean = false;
@@ -331,9 +332,10 @@ struct AIChat {
     if (persona.avatarId) this.avatars[persona.avatarId] = persona.avatar;
     this.pendingTurn = { seq: -1, question, answer: '', nickname: persona.nickname, avatar: persona.avatarId };
     this.renderPending();
-    let received = false;
+    const generation = new ChatGeneration();
+    this.generation = generation;
     try {
-      const reply = await chatProviders.ask(provider, persona.prompt, this.messages, question, (part: ChatReply) => {
+      const reply = await chatProviders.ask(provider, persona.prompt, this.messages, question, generation, (part: ChatReply) => {
         if (!this.pendingTurn || id !== this.chatId) return;
         this.pendingTurn.answer = part.answer;
         this.pendingTurn.reasoning = part.reasoning;
@@ -343,7 +345,11 @@ struct AIChat {
         }
       });
       if (id !== this.chatId) return;
-      received = true;
+      this.asking = false;
+      if (!reply) {
+        this.clearReply();
+        return;
+      }
       const turn: ChatTurn = { question: question, answer: reply.answer, reasoning: reply.reasoning };
       const saved = await aiChatStore.append(id, turn, persona);
       if (id !== this.chatId) return;
@@ -353,14 +359,19 @@ struct AIChat {
       this.clearInput();
     } catch (error) {
       if (id !== this.chatId) return;
-      if (this.ready) this.controller.runJavaScript('window.clearReply()').catch(() => this.renderFailed = true);
-      const message = received ? '对话保存失败，请重试' : (error as Error).message;
+      this.clearReply();
+      const message = this.asking ? (error as Error).message : '对话保存失败，请重试';
       this.getUIContext().getPromptAction().showToast({ message: message });
     } finally {
+      this.generation = undefined;
       this.pendingTurn = undefined;
       this.asking = false;
       this.saving = false;
     }
+  }
+
+  private clearReply(): void {
+    if (this.ready) this.controller.runJavaScript('window.clearReply()').catch(() => this.renderFailed = true);
   }
 
   @Builder
@@ -506,7 +517,8 @@ struct AIChat {
             })
             .darkMode(WebDarkMode.Auto)
             .backgroundColor($r('app.color.normal_background'))
-            .visibility(this.messages.length > 0 || this.formulaMode || this.asking ? Visibility.Visible : Visibility.Hidden)
+            .visibility(this.messages.length > 0 || this.formulaMode || (this.saving && !!this.pendingTurn)
+              ? Visibility.Visible : Visibility.Hidden)
             .onPageBegin(() => this.ready = false)
             .onPageEnd(() => {
               this.ready = true;
@@ -522,7 +534,7 @@ struct AIChat {
             LoadingProgress().width(36).height(36)
           } else if (this.loadFailed) {
             Button('读取失败，点击重试').onClick(() => this.restore())
-          } else if (this.messages.length === 0 && !this.formulaMode && !this.asking) {
+          } else if (this.messages.length === 0 && !this.formulaMode && !(this.saving && this.pendingTurn)) {
             Scroll() {
               this.welcome()
             }
@@ -539,6 +551,7 @@ struct AIChat {
         Column() {
           TextArea({ text: this.draft, controller: this.input, placeholder: '输入问题…' })
             .id('chatDraft')
+            .enabled(!this.saving)
             .maxLines(4)
             .width('100%')
             .fontSize(16)
@@ -562,6 +575,7 @@ struct AIChat {
             })
           Row({ space: 8 }) {
             Button('ƒx', { type: ButtonType.Circle })
+              .enabled(!this.saving)
               .width(40)
               .height(40)
               .fontSize(18)
@@ -581,6 +595,7 @@ struct AIChat {
             .backgroundColor(Color.Transparent)
             .focusOnTouch(false)
             .accessibilityText('人设：' + this.personas[0].nickname)
+            .enabled(!this.saving)
             .onClick(() => this.managePersonas())
             Button({ type: ButtonType.Circle }) {
               Image($r('app.media.setting'))
@@ -592,6 +607,7 @@ struct AIChat {
             .backgroundColor(Color.Transparent)
             .focusOnTouch(false)
             .accessibilityText('提供商：' + (this.provider?.name ?? '管理'))
+            .enabled(!this.saving)
             .onClick(() => this.pathStack.pushPath({ name: 'ChatProviders' }))
 
             Text('请先选择模型提供商')
@@ -599,19 +615,22 @@ struct AIChat {
               .fontSize(12).fontColor($r('app.color.red'))
               .layoutWeight(1)
               .visibility(this.provider ? Visibility.Hidden : Visibility.Visible)
-            Button(this.asking ? '生成中' : '发送')
+            Button(this.asking ? '停止生成' : '发送')
               .height(40)
               .fontSize(15)
               .fontColor(Color.White)
               .backgroundColor('#2459CA')
-              .enabled(!!this.provider && this.providerReady && this.personasReady && this.draft.trim().length > 0)
-              .onClick(() => this.send(this.draft))
+              .enabled(this.asking || (!!this.provider && this.providerReady && this.personasReady && this.draft.trim().length > 0))
+              .onClick(() => {
+                if (this.asking) this.generation?.stop();
+                else this.send(this.draft);
+              })
           }
           .alignItems(VerticalAlign.Center)
           .width('100%')
         }
         .width('100%').padding(8).borderRadius(24)
-        .enabled(!this.saving && !this.loading && !this.loadFailed)
+        .enabled((!this.saving || this.asking) && !this.loading && !this.loadFailed)
         .backgroundColor($r('app.color.grid_background'))
       }
       .width('100%').constraintSize({ maxWidth: 760 }).height('100%')
