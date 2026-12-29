@@ -114,6 +114,11 @@
       "name": "Reserve",
       "pageSourceFile": "src/main/ets/pages/ReservePage.ets",
       "buildFunction": "ReserveBuilder"
+    },
+    {
+      "name": "AIChat",
+      "pageSourceFile": "src/main/ets/pages/AIChat.ets",
+      "buildFunction": "AIChatBuilder"
     }
   ]
 }

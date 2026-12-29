@@ -1,0 +1,50 @@
+:root {
+  color-scheme: light dark;
+  --surface: #fff;
+  --ink: #182431;
+  --accent: #2459ca;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --surface: #202128; --ink: #f5f5f5; --accent: #9ebeff; }
+}
+body { margin: 0; color: var(--ink); font: 16px/1.65 system-ui, sans-serif; }
+main { padding: 12px 0; }
+article {
+  box-sizing: border-box;
+  padding: 12px 14px;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  border-radius: 4px 18px 18px;
+}
+.user {
+  margin: 24px 0 12px auto;
+  width: fit-content;
+  max-width: 88%;
+  background: #2459ca;
+  color: white;
+  border-radius: 18px 18px 4px;
+}
+.assistant::before {
+  content: 'AI 助手';
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+article:first-child, article > :first-child { margin-top: 0; }
+article > :last-child { margin-bottom: 0; }
+h1, h2, h3 { font-size: 1.2em; line-height: 1.4; }
+p, ul, ol, pre, blockquote, section { margin: .65em 0; }
+ul, ol { padding-left: 1.5em; }
+blockquote { border-left: 3px solid; padding-left: 12px; opacity: .85; }
+pre, :not(pre) > code { background: #8882; border-radius: 6px; padding: .12em .3em; }
+pre { padding: 12px; font-size: .9em; }
+pre, table, section, .katex-display { overflow-x: auto; }
+table { display: block; border-collapse: collapse; }
+th, td { border: 1px solid #8886; padding: 5px 10px; }
+eq { display: inline-block; vertical-align: middle; max-width: 100%; overflow-x: auto; }
+eqn { display: block; }
+.katex-display { margin: 0; padding: 6px 0; }
+.katex { font-size: 1.06em; }
+.link { text-decoration: underline; }

@@ -41,6 +41,7 @@ import { hdsMaterial, HdsNavigation, HdsNavigationTitleMode, HdsTabs, HdsTabsCon
 import accountInfoProvider from '../utils/Encryption'
 import { LinkSet, LINK, MultiLink } from '../constants/Links'
 import { pushIndexPage, pushNewUrl } from '../utils/PageRouter'
+import { AIChatHistory } from '../view/AIChatHistory'
 import { SearchResultItem, doSearch, SearchResultComponent } from '../view/FunctionSearch'
 // import { SplitPlaceholder } from '../view/SplitPlaceholder'
 
@@ -153,6 +154,8 @@ struct Index {
       case 1:
         return $r('app.string.page_function');
       case 2:
+        return 'AI 对话';
+      case 3:
         return $r('app.string.page_settings');
       default:
         return this.nickname === '' ? $r('app.string.page_start') : `${this.greeting()}，${this.nickname}`;
@@ -1686,6 +1689,11 @@ struct Index {
    */
   // defPlaceholder = new ComponentContent(this.getUIContext(), wrapBuilder(SplitPlaceholder));
   pageInfo: NavPathStack = new NavPathStack();
+  private openChat(id: string): void {
+    // 分栏下详情页可能仍在栈中，切换会话时需要重新传参。
+    this.pageInfo.clear();
+    this.pageInfo.pushPath({ name: 'AIChat', param: id });
+  }
   // 分栏模式偏好（自适应/强制单栏），.mode()绑定此值才能保持自适应；
   // isSplit存onNavigationModeChange回报的实际模式，供Webview等页面判断
   @StorageLink('adaptSplit') adaptSplit: NavigationMode = NavigationMode.Auto;
@@ -1727,6 +1735,13 @@ struct Index {
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
           .clip(false) // 放行列表越界绘制，使其能穿到外层标题栏下方
 
+          TabContent() {
+            AIChatHistory({ openChat: (id: string) => this.openChat(id) })
+          }
+          .backgroundColor(BackgroundImage.showImage ? undefined : $r('app.color.normal_background'))
+          .tabBar(this.tabBuilder('AI 对话', 2, $r('app.media.tab_ai_selected'), $r('app.media.tab_ai_unselected')))
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+
           /**
            * Tab: 设置
            */
@@ -1735,7 +1750,7 @@ struct Index {
           }
           .padding({ left: 7, right: 7 })
           .backgroundColor(BackgroundImage.showImage ? undefined : $r('app.color.normal_background'))
-          .tabBar(this.tabBuilder($r('app.string.page_settings'), 2, $r('app.media.tab2_selected'),
+          .tabBar(this.tabBuilder($r('app.string.page_settings'), 3, $r('app.media.tab2_selected'),
             $r('app.media.tab2_unselected')))
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
           .clip(false) // 放行列表越界绘制，使其能穿到外层标题栏下方
@@ -1800,8 +1815,11 @@ struct Index {
           } : {
             value: [{
               content: {
-                icon: $r('app.media.person'),
-                action: (): void => pushNewUrl($r('app.string.GeRenZhongXin'), 'https://id.ustc.edu.cn/gate/cas-success/personal-center-home-page', this.pageInfo)
+                icon: this.currentIndex === 2 ? $r('app.media.doc_plaintext_and_pencil') : $r('app.media.person'),
+                action: (): void => {
+                  if (this.currentIndex === 2) this.openChat('');
+                  else pushNewUrl($r('app.string.GeRenZhongXin'), 'https://id.ustc.edu.cn/gate/cas-success/personal-center-home-page', this.pageInfo);
+                }
               }
             }]
           }),

@@ -87,7 +87,9 @@ export const LINK: LinkSet[] = [
     { title: $r('app.string.JiSuanGongJu'), icon: $r('app.media.JiSuanGongJu') , url: [
       { url: 'https://wolframalpha.com', subtitle: 'Wolfram Alpha' },
       { url: 'https://www.desmos.com/?lang=zh-CN', subtitle: 'Desmos' },
-      { url: 'https://www.geogebra.org/calculator', subtitle: 'GeoGebra 计算器套件'}]}
+      { url: 'https://www.geogebra.org/calculator', subtitle: 'GeoGebra 计算器套件'}]},
+    { title: 'AI 对话', icon: $r('app.media.AIZhuShou'), alias: ['AI助手', '聊天'],
+      url: [{ url: 'AIChat', notUrl: true }] }
   ]},
   // 网络资源
   { title: '\udb81\uddf1 网络资源', set: [
