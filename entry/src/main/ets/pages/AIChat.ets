@@ -1,6 +1,6 @@
 import { formulaIcons } from '../utils/FormulaIcons';
 import { chatProviders } from '../utils/ChatProviders';
-import { contextLabel, Provider } from '../utils/ChatProtocol';
+import { ChatReply, contextLabel, Provider } from '../utils/ChatProtocol';
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { FrameCallback } from '@kit.ArkUI';
@@ -67,6 +67,7 @@ struct AIChat {
   @State private provider: Provider | undefined = undefined;
   @State private providerReady: boolean = false;
   @State private asking: boolean = false;
+  private pendingTurn?: SavedTurn;
   private pathStack: NavPathStack = new NavPathStack();
   @State private loading: boolean = false;
   @State private loadFailed: boolean = false;
@@ -150,12 +151,14 @@ struct AIChat {
   }
 
   aboutToDisappear(): void {
+    this.ready = false;
     this.iconRequest++;
     this.pendingSelection = undefined;
     hostContext().eventHub.off(CHAT_CHANGED, this.onChanged);
   }
 
   private newChat(clearDraft: boolean = true): void {
+    this.pendingTurn = undefined;
     this.chatId = '';
     this.loading = false;
     this.loadFailed = false;
@@ -306,6 +309,13 @@ struct AIChat {
     }
   }
 
+  private renderPending(): void {
+    if (!this.ready || !this.pendingTurn) return;
+    const avatar = this.avatars[this.pendingTurn.avatar] || '';
+    this.controller.runJavaScript(`window.startReply(${JSON.stringify(this.pendingTurn)}, ${JSON.stringify(avatar)})`)
+      .catch(() => this.renderFailed = true);
+  }
+
   private async send(text: string): Promise<void> {
     const question = text.trim();
     if (!question || this.saving || this.loading || this.loadFailed || !this.personasReady || !this.providerReady) {
@@ -317,23 +327,37 @@ struct AIChat {
     const persona = this.personas[0];
     this.saving = true;
     this.asking = true;
+    if (this.formulaMode) this.toggleFormula();
+    if (persona.avatarId) this.avatars[persona.avatarId] = persona.avatar;
+    this.pendingTurn = { seq: -1, question, answer: '', nickname: persona.nickname, avatar: persona.avatarId };
+    this.renderPending();
+    let received = false;
     try {
-      const reply = await chatProviders.ask(provider, persona.prompt, this.messages, question);
-      this.asking = false;
+      const reply = await chatProviders.ask(provider, persona.prompt, this.messages, question, (part: ChatReply) => {
+        if (!this.pendingTurn || id !== this.chatId) return;
+        this.pendingTurn.answer = part.answer;
+        this.pendingTurn.reasoning = part.reasoning;
+        if (this.ready) {
+          this.controller.runJavaScript(`window.updateReply(${JSON.stringify(part)})`)
+            .catch(() => this.renderFailed = true);
+        }
+      });
       if (id !== this.chatId) return;
+      received = true;
       const turn: ChatTurn = { question: question, answer: reply.answer, reasoning: reply.reasoning };
       const saved = await aiChatStore.append(id, turn, persona);
       if (id !== this.chatId) return;
-      if (persona.avatarId) this.avatars[persona.avatarId] = persona.avatar;
       this.chatId = saved.id;
       this.messages.push(saved.turn);
       this.render([saved.turn], false);
       this.clearInput();
     } catch (error) {
       if (id !== this.chatId) return;
-      const message = this.asking ? (error as Error).message : '对话保存失败，请重试';
+      if (this.ready) this.controller.runJavaScript('window.clearReply()').catch(() => this.renderFailed = true);
+      const message = received ? '对话保存失败，请重试' : (error as Error).message;
       this.getUIContext().getPromptAction().showToast({ message: message });
     } finally {
+      this.pendingTurn = undefined;
       this.asking = false;
       this.saving = false;
     }
@@ -482,12 +506,13 @@ struct AIChat {
             })
             .darkMode(WebDarkMode.Auto)
             .backgroundColor($r('app.color.normal_background'))
-            .visibility(this.messages.length > 0 || this.formulaMode ? Visibility.Visible : Visibility.Hidden)
+            .visibility(this.messages.length > 0 || this.formulaMode || this.asking ? Visibility.Visible : Visibility.Hidden)
             .onPageBegin(() => this.ready = false)
             .onPageEnd(() => {
               this.ready = true;
               this.renderFailed = false;
               this.render(this.messages, true);
+              this.renderPending();
               if (this.formulaMode) {
                 this.preview();
                 this.loadIcons();
@@ -497,7 +522,7 @@ struct AIChat {
             LoadingProgress().width(36).height(36)
           } else if (this.loadFailed) {
             Button('读取失败，点击重试').onClick(() => this.restore())
-          } else if (this.messages.length === 0 && !this.formulaMode) {
+          } else if (this.messages.length === 0 && !this.formulaMode && !this.asking) {
             Scroll() {
               this.welcome()
             }
@@ -574,7 +599,7 @@ struct AIChat {
               .fontSize(12).fontColor($r('app.color.red'))
               .layoutWeight(1)
               .visibility(this.provider ? Visibility.Hidden : Visibility.Visible)
-            Button(this.asking ? '等待中' : '发送')
+            Button(this.asking ? '生成中' : '发送')
               .height(40)
               .fontSize(15)
               .fontColor(Color.White)
@@ -598,8 +623,7 @@ struct AIChat {
       this.toggleFormula();
       return true;
     })
-    .menus([{ value: '人设管理', icon: $r('app.media.person'), action: () => this.managePersonas() },
-      { value: '新对话', icon: $r('app.media.doc_plaintext_and_pencil'), action: () => {
+    .menus([{ value: '新对话', icon: $r('app.media.doc_plaintext_and_pencil'), action: () => {
       if (!this.saving) this.newChat();
     } }])
     .backgroundColor($r('app.color.normal_background'))

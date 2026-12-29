@@ -3,7 +3,7 @@ import { http } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
 import { hostContext } from '../constants/BasicConstants';
 import { ChatTurn } from './AIChatStore';
-import { chatAnswer, chatBody, chatEndpoint, ChatReply, Provider, ThinkingMode } from './ChatProtocol';
+import { ChatStream, chatBody, chatEndpoint, ChatReply, Provider, ThinkingMode } from './ChatProtocol';
 
 export interface ProviderList {
   items: Provider[];
@@ -91,27 +91,44 @@ class ProviderStore {
     }
   }
 
-  async ask(item: Provider, prompt: string, turns: ChatTurn[], question: string): Promise<ChatReply> {
+  async ask(item: Provider, prompt: string, turns: ChatTurn[], question: string,
+    onUpdate: (reply: ChatReply) => void): Promise<ChatReply> {
     const endpoint = chatEndpoint(item.endpoint);
     if (!endpoint || endpoint !== item.endpoint) throw new Error('请检查提供商的 HTTPS 接口地址');
     const key = await this.credential(item, true).catch(() => '');
     if (!key) throw new Error('请重新选择模型提供商');
     const request = http.createHttp();
-    let response: http.HttpResponse;
+    const stream = new ChatStream(item.thinkingMode);
+    const decoder = util.TextDecoder.create('utf-8');
+    let timer = -1;
+    let code: number;
     try {
-      response = await request.request(endpoint, {
+      const ended = new Promise<void>((resolve) => {
+        request.on('dataEnd', () => resolve());
+      });
+      request.on('dataReceive', (data: ArrayBuffer) => {
+        stream.push(decoder.decodeToString(new Uint8Array(data), { stream: true }));
+        if (timer !== -1) return;
+        timer = setTimeout(() => {
+          timer = -1;
+          onUpdate(stream.preview());
+        }, 60);
+      });
+      code = await request.requestInStream(endpoint, {
         method: http.RequestMethod.POST,
         header: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
-        extraData: chatBody(item.model, prompt, turns, question, item.contextTurns, item.thinkingMode),
-        usingCache: false, maxRedirects: 0, connectTimeout: 15000, readTimeout: 90000,
-        expectDataType: http.HttpDataType.STRING
+        extraData: chatBody(item.model, prompt, turns, question, item.contextTurns, item.thinkingMode, true),
+        usingCache: false, maxRedirects: 0, connectTimeout: 15000, readTimeout: 90000
       });
+      if (code === 200) await ended;
     } catch {
       throw new Error('连接失败，请检查网络和接口地址');
     } finally {
+      clearTimeout(timer);
+      request.off('dataReceive');
+      request.off('dataEnd');
       request.destroy();
     }
-    const code = response.responseCode;
     if (code === 401 || code === 403) throw new Error('请检查 API Key 和模型权限');
     if (code === 429) throw new Error('请求过多或额度不足');
     if (code === 413) throw new Error('请求过大，请在提供商设置中减少上下文轮数');
@@ -119,8 +136,8 @@ class ProviderStore {
       throw new Error('请求失败（' + code + '），请检查模型 ID 和思考模式是否与接口匹配');
     }
     if (code !== 200) throw new Error('请求失败（' + code + '），请检查接口和模型 ID');
-    const answer = chatAnswer(response.result as string, item.thinkingMode);
-    if (!answer) throw new Error('未收到有效回答，请检查接口是否兼容');
+    const answer = stream.finish();
+    if (!answer) throw new Error('回答不完整或接口不兼容，请重试');
     return answer;
   }
 }

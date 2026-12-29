@@ -31,6 +31,7 @@ function renderText(node, text) {
 
 function thinkingPanel(text) {
   const panel = document.createElement('details');
+  panel.thoughts = text;
   panel.className = 'thinking';
   const summary = document.createElement('summary');
   summary.textContent = '思考过程';
@@ -38,7 +39,7 @@ function thinkingPanel(text) {
   panel.addEventListener('toggle', () => {
     if (!panel.open || panel.childElementCount > 1) return;
     const content = document.createElement('div');
-    renderText(content, text);
+    renderText(content, panel.thoughts);
     panel.append(content);
   });
   return panel;
@@ -109,7 +110,52 @@ function actionButton(label, action, seq) {
 
 window.removeTurn = seq => document.getElementById('turn-' + seq)?.remove();
 
+let pending;
+const atBottom = () => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 24;
+
+window.clearReply = () => {
+  pending?.pair.remove();
+  pending = undefined;
+};
+
+window.startReply = (turn, avatar) => {
+  window.clearReply();
+  const pair = document.createElement('div');
+  const node = reply({ nickname: turn.nickname, answer: '' }, avatar);
+  const body = document.createElement('div');
+  node.append(body);
+  pair.append(bubble('user', turn.question), node);
+  log.append(pair);
+  pending = { pair, body };
+  window.updateReply(turn);
+  window.scrollTo(0, document.documentElement.scrollHeight);
+};
+
+window.updateReply = ({ answer, reasoning }) => {
+  if (!pending) return;
+  const follow = atBottom();
+  if (reasoning && !pending.panel) {
+    pending.panel = thinkingPanel(reasoning);
+    pending.body.before(pending.panel);
+  }
+  const panel = pending.panel;
+  if (panel && panel.thoughts !== reasoning) {
+    panel.thoughts = reasoning;
+    if (panel.open && panel.childElementCount > 1) renderText(panel.lastElementChild, reasoning);
+    else panel.querySelector('div')?.remove();
+  }
+  const text = answer || (reasoning ? '思考中…' : '生成中…');
+  if (pending.text !== text) {
+    renderText(pending.body, text);
+    pending.text = text;
+  }
+  if (follow) window.scrollTo(0, document.documentElement.scrollHeight);
+};
+
 window.renderChat = (turns, reset, avatars = {}) => {
+  const follow = reset || !pending || atBottom();
+  const expanded = !reset && pending?.panel?.open;
+  window.clearReply();
   if (reset) log.replaceChildren();
   for (const turn of turns) {
     const pair = document.createElement('div');
@@ -122,7 +168,10 @@ window.renderChat = (turns, reset, avatars = {}) => {
     pair.append(bubble('user', turn.question), actionButton('复制问题', 'copyQuestion', turn.seq),
       reply(turn, avatars[turn.avatar]), actions);
     log.append(pair);
+    const panel = pair.querySelector('details.thinking');
+    if (expanded && panel) panel.open = true;
   }
+  if (!follow) return;
   requestAnimationFrame(() => {
     if (preview.hidden) window.scrollTo(0, document.documentElement.scrollHeight);
     else scrollToLatest = true;

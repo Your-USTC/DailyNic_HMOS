@@ -52,10 +52,13 @@ interface ChatRequest {
 
 interface Completion {
   choices?: Choice[];
+  error?: Object;
 }
 
 interface Choice {
   message?: ReplyMessage;
+  delta?: ReplyMessage;
+  finish_reason?: string;
 }
 
 interface ReplyMessage {
@@ -70,7 +73,7 @@ export interface ChatReply {
 }
 
 export function chatBody(model: string, prompt: string, turns: ChatTurn[], question: string,
-  contextTurns: number = 0, mode: ThinkingMode = ThinkingMode.Unset): string {
+  contextTurns: number = 0, mode: ThinkingMode = ThinkingMode.Unset, stream: boolean = false): string {
   const messages: Message[] = [];
   if (prompt.trim()) messages.push({ role: 'system', content: prompt });
   const start = contextTurns > 0 ? Math.max(0, turns.length - contextTurns) : 0;
@@ -80,7 +83,7 @@ export function chatBody(model: string, prompt: string, turns: ChatTurn[], quest
     messages.push({ role: 'assistant', content: turn.answer });
   }
   messages.push({ role: 'user', content: question });
-  const body: ChatRequest = { model: model, messages: messages, stream: false };
+  const body: ChatRequest = { model: model, messages: messages, stream: stream };
   switch (mode) {
     case ThinkingMode.DeepSeekOn:
     case ThinkingMode.DeepSeekOff:
@@ -100,26 +103,97 @@ export function chatBody(model: string, prompt: string, turns: ChatTurn[], quest
   return JSON.stringify(body);
 }
 
+function formatReply(content: string, thoughts: string, mode: ThinkingMode, partial: boolean): ChatReply {
+  let answer = content.trim();
+  let reasoning = '';
+  if (mode === ThinkingMode.DeepSeekOn || mode === ThinkingMode.QwenOn || mode === ThinkingMode.OpenAIOn) {
+    reasoning = thoughts.trim();
+    if (partial && '<think>'.startsWith(answer)) answer = '';
+    if (answer.startsWith('<think>')) {
+      const end = answer.indexOf('</think>');
+      if (end >= 0) {
+        reasoning = reasoning || answer.slice(7, end).trim();
+        answer = answer.slice(end + 8).trim();
+      } else if (partial) {
+        reasoning = reasoning || answer.slice(7).trim();
+        answer = '';
+      }
+    }
+  }
+  return { answer: answer, reasoning: reasoning || undefined };
+}
+
 export function chatAnswer(body: string, mode: ThinkingMode = ThinkingMode.Unset): ChatReply | undefined {
   try {
     const result = JSON.parse(body) as Completion;
     const message = result?.choices?.[0]?.message;
     if (typeof message?.content !== 'string') return undefined;
-    let answer = message.content.trim();
-    let reasoning = '';
-    if (mode === ThinkingMode.DeepSeekOn || mode === ThinkingMode.QwenOn || mode === ThinkingMode.OpenAIOn) {
-      if (typeof message.reasoning_content === 'string') reasoning = message.reasoning_content.trim();
-      if (!reasoning && typeof message.reasoning === 'string') reasoning = message.reasoning.trim();
-      // Some compatible endpoints put a leading thinking block in the answer.
-      const block = /^<think>([\s\S]*?)<\/think>/.exec(answer);
-      if (block) {
-        reasoning = reasoning || block[1].trim();
-        answer = answer.slice(block[0].length).trim();
-      }
-    }
-    if (answer) return { answer: answer, reasoning: reasoning || undefined };
+    const thoughts = typeof message.reasoning_content === 'string' ? message.reasoning_content.trim() : '';
+    const reply = formatReply(message.content, thoughts ||
+      (typeof message.reasoning === 'string' ? message.reasoning : ''), mode, false);
+    if (reply.answer) return reply;
   } catch {
     // Never surface a raw provider response in an error.
   }
   return undefined;
+}
+
+export class ChatStream {
+  private mode: ThinkingMode;
+  private buffer: string = '';
+  private content: string = '';
+  private thoughts: string = '';
+  private done: boolean = false;
+  private finished: boolean = false;
+  private failed: boolean = false;
+
+  constructor(mode: ThinkingMode) {
+    this.mode = mode;
+  }
+
+  push(chunk: string): void {
+    if (this.done || this.failed) return;
+    this.buffer += chunk;
+    // Some compatible endpoints ignore stream and return a single JSON object.
+    if (this.buffer.trimStart().startsWith('{')) return;
+    const lines = this.buffer.split('\n');
+    this.buffer = lines.pop() ?? '';
+    for (const line of lines) {
+      if (!line.startsWith('data:')) continue;
+      const data = line.slice(5).trim();
+      if (!data) continue;
+      if (data === '[DONE]') {
+        this.done = true;
+        return;
+      }
+      try {
+        const event = JSON.parse(data) as Completion;
+        if (event.error) {
+          this.failed = true;
+          return;
+        }
+        const choice = event.choices?.[0];
+        if (choice?.finish_reason) this.finished = true;
+        const delta = choice?.delta;
+        if (typeof delta?.content === 'string') this.content += delta.content;
+        const thought = delta?.reasoning_content || delta?.reasoning;
+        if (typeof thought === 'string') this.thoughts += thought;
+      } catch {
+        this.failed = true;
+        return;
+      }
+    }
+  }
+
+  preview(): ChatReply {
+    return formatReply(this.content, this.thoughts, this.mode, true);
+  }
+
+  finish(): ChatReply | undefined {
+    if (this.buffer.trimStart().startsWith('{')) return chatAnswer(this.buffer, this.mode);
+    this.push('\n');
+    if (this.failed || (!this.done && !this.finished)) return undefined;
+    const reply = this.preview();
+    return reply.answer ? reply : undefined;
+  }
 }
