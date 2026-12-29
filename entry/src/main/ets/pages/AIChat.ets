@@ -1,4 +1,6 @@
 import { formulaIcons } from '../utils/FormulaIcons';
+import { chatProviders } from '../utils/ChatProviders';
+import { LOCAL, Provider } from '../utils/ChatProtocol';
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { FrameCallback } from '@kit.ArkUI';
@@ -77,6 +79,9 @@ struct AIChat {
   private avatars: Record<string, string> = {};
   @State private personas: Persona[] = [DEFAULT_PERSONA];
   @State private personasReady: boolean = false;
+  @State private provider: Provider = LOCAL;
+  @State private providerReady: boolean = false;
+  @State private asking: boolean = false;
   private pathStack: NavPathStack = new NavPathStack();
   @State private loading: boolean = false;
   @State private loadFailed: boolean = false;
@@ -301,12 +306,23 @@ struct AIChat {
   }
 
   private managePersonas(): void {
+    if (this.saving) return;
     this.pathStack.pushPath({ name: 'ChatPersonas' });
+  }
+
+  private async loadProvider(): Promise<void> {
+    this.providerReady = false;
+    try {
+      this.provider = (await chatProviders.list()).active;
+      this.providerReady = true;
+    } catch {
+      this.getUIContext().getPromptAction().showToast({ message: '模型配置读取失败，请进入提供商管理重试' });
+    }
   }
 
   private async send(text: string): Promise<void> {
     const question = text.trim();
-    if (!question || this.saving || this.loading || this.loadFailed || !this.personasReady) {
+    if (!question || this.saving || this.loading || this.loadFailed || !this.personasReady || !this.providerReady) {
       return;
     }
     const example = EXAMPLES.find((item: ChatTurn) => item.question === question);
@@ -318,6 +334,19 @@ struct AIChat {
     this.saving = true;
     try {
       const persona = this.personas[0];
+      if (this.provider.id) {
+        this.asking = true;
+        try {
+          turn.answer = await chatProviders.ask(this.provider, persona.prompt, this.messages, question);
+        } catch (error) {
+          if (!this.draft) this.draft = question;
+          this.getUIContext().getPromptAction().showToast({ message: (error as Error).message });
+          return;
+        } finally {
+          this.asking = false;
+        }
+        if (id !== this.chatId) return;
+      }
       const saved = await aiChatStore.append(id, turn, persona);
       if (id !== this.chatId) return;
       if (persona.avatarId) this.avatars[persona.avatarId] = persona.avatar;
@@ -344,7 +373,7 @@ struct AIChat {
         .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         .fontSize(24).fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.normal_text'))
-      Text('选一个问题，体验示例对话')
+      Text(this.provider.id ? '选一个问题开始对话' : '选一个问题，体验示例对话')
         .fontSize(14).fontColor($r('app.color.transparent_text'))
         .margin({ bottom: 12 })
       ForEach(EXAMPLES, (item: ChatTurn) => {
@@ -516,17 +545,12 @@ struct AIChat {
         if (this.formulaMode) {
           this.formulaBar()
         }
-        Row({ space: 8 }) {
-          Button('ƒx', { type: ButtonType.Circle })
-            .width(40).height(40).fontSize(18).padding(0)
-            .accessibilityText(this.formulaMode ? '关闭输入预览' : '插入公式或格式')
-            .backgroundColor(this.formulaMode ? '#2459CA' : Color.Transparent)
-            .fontColor(this.formulaMode ? Color.White : $r('app.color.active_text'))
-            .focusOnTouch(false)
-            .onClick(() => this.toggleFormula())
+        Column() {
           TextArea({ text: this.draft, controller: this.input, placeholder: '输入问题…' })
             .id('chatDraft')
-            .layoutWeight(1).maxLines(5).fontSize(16)
+            .maxLines(4)
+            .width('100%')
+            .fontSize(16)
             .backgroundColor(Color.Transparent)
             .onEditChange((editing: boolean) => {
               this.editing = editing;
@@ -545,20 +569,56 @@ struct AIChat {
               this.draft = value;
               if (this.formulaMode) this.preview();
             })
-          Button('发送')
-            .height(40).fontSize(15).fontColor(Color.White)
-            .backgroundColor('#2459CA')
-            .enabled(this.draft.trim().length > 0)
-            .onClick(() => this.send(this.draft))
+          Row({ space: 8 }) {
+            Button('ƒx', { type: ButtonType.Circle })
+              .width(40)
+              .height(40)
+              .fontSize(18)
+              .padding(0)
+              .accessibilityText(this.formulaMode ? '关闭输入预览' : '插入公式或格式')
+              .backgroundColor(this.formulaMode ? '#2459CA' : Color.Transparent)
+              .fontColor(this.formulaMode ? Color.White : $r('app.color.active_text'))
+              .focusOnTouch(false)
+              .onClick(() => this.toggleFormula())
+            Button({ type: ButtonType.Circle }) {
+              Image($r('app.media.person'))
+                .width(22).height(22).fillColor($r('app.color.active_text'))
+            }
+            .width(40)
+            .height(40)
+            .padding(0)
+            .backgroundColor(Color.Transparent)
+            .focusOnTouch(false)
+            .accessibilityText('人设：' + this.personas[0].nickname)
+            .onClick(() => this.managePersonas())
+            Button({ type: ButtonType.Circle }) {
+              Image($r('app.media.setting'))
+                .width(22).height(22).fillColor($r('app.color.active_text'))
+            }
+            .width(40)
+            .height(40)
+            .padding(0)
+            .backgroundColor(Color.Transparent)
+            .focusOnTouch(false)
+            .accessibilityText('提供商：' + (this.providerReady ? this.provider.name : '管理'))
+            .onClick(() => this.pathStack.pushPath({ name: 'ChatProviders' }))
+            Blank()
+            Button(this.asking ? '等待中' : '发送')
+              .height(40)
+              .fontSize(15)
+              .fontColor(Color.White)
+              .backgroundColor('#2459CA')
+              .enabled(this.draft.trim().length > 0)
+              .onClick(() => this.send(this.draft))
+          }
+          .alignItems(VerticalAlign.Center)
+          .width('100%')
         }
         .width('100%').padding(8).borderRadius(24)
-        .enabled(!this.saving && !this.loading && !this.loadFailed)
+        .enabled(!this.saving && !this.loading && !this.loadFailed && this.providerReady && this.personasReady)
         .backgroundColor($r('app.color.grid_background'))
-        .alignItems(VerticalAlign.Center)
-        Text('人设 · ' + this.personas[0].nickname + '  ›')
+        Text(this.provider.id ? this.provider.model + ' · 发送时携带人设和最近 10 轮问答' : '本地演示 · 未连接 AI 服务 · 对话保存在本机')
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          .fontSize(14).fontColor($r('app.color.active_text')).onClick(() => this.managePersonas())
-        Text('本地演示 · 未连接 AI 服务 · 对话保存在本机')
           .fontSize(12).fontColor($r('app.color.transparent_text'))
       }
       .width('100%').constraintSize({ maxWidth: 760 }).height('100%')
@@ -579,6 +639,7 @@ struct AIChat {
       this.pathStack = context.pathStack;
     })
     .onShown(() => {
+      this.loadProvider();
       this.loadPersonas();
     })
   }

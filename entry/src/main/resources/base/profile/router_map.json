@@ -124,6 +124,11 @@
       "name": "ChatPersonas",
       "pageSourceFile": "src/main/ets/pages/ChatPersonas.ets",
       "buildFunction": "ChatPersonasBuilder"
+    },
+    {
+      "name": "ChatProviders",
+      "pageSourceFile": "src/main/ets/pages/ChatProviders.ets",
+      "buildFunction": "ChatProvidersBuilder"
     }
   ]
 }

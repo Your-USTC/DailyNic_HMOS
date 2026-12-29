@@ -1,0 +1,118 @@
+import { relationalStore } from '@kit.ArkData';
+import { http } from '@kit.NetworkKit';
+import { util } from '@kit.ArkTS';
+import { hostContext } from '../constants/BasicConstants';
+import { ChatTurn } from './AIChatStore';
+import { chatAnswer, chatBody, LOCAL, Provider } from './ChatProtocol';
+
+export interface ProviderList {
+  items: Provider[];
+  active: Provider;
+}
+
+class ProviderStore {
+  private opening?: Promise<relationalStore.RdbStore>;
+
+  private async open(): Promise<relationalStore.RdbStore> {
+    const db = await relationalStore.getRdbStore(hostContext(), {
+      name: 'chat_providers.db', securityLevel: relationalStore.SecurityLevel.S3, encrypt: true
+    });
+    await db.executeSql(`CREATE TABLE IF NOT EXISTS providers (
+      id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, endpoint TEXT NOT NULL,
+      model TEXT NOT NULL, secret TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0)`);
+    return db;
+  }
+
+  private async database(): Promise<relationalStore.RdbStore> {
+    if (!this.opening) this.opening = this.open();
+    try {
+      return await this.opening;
+    } catch (error) {
+      this.opening = undefined;
+      throw error as Error;
+    }
+  }
+
+  async list(): Promise<ProviderList> {
+    const db = await this.database();
+    const rows = await db.querySql('SELECT id, name, endpoint, model, active FROM providers ORDER BY rowid');
+    const result: ProviderList = { items: [LOCAL], active: LOCAL };
+    try {
+      while (rows.goToNextRow()) {
+        const item: Provider = { id: rows.getString(0), name: rows.getString(1),
+          endpoint: rows.getString(2), model: rows.getString(3) };
+        result.items.push(item);
+        if (rows.getLong(4)) result.active = item;
+      }
+      return result;
+    } finally {
+      rows.close();
+    }
+  }
+
+  async save(item: Provider, key: string): Promise<void> {
+    if (!key.trim()) throw new Error('Missing API key');
+    const db = await this.database();
+    if (!item.id) {
+      await db.insert('providers', { id: util.generateRandomUUID(), name: item.name,
+        endpoint: item.endpoint, model: item.model, secret: key });
+      return;
+    }
+    const filter = new relationalStore.RdbPredicates('providers').equalTo('id', item.id);
+    const values: relationalStore.ValuesBucket = {
+      name: item.name, endpoint: item.endpoint, model: item.model, secret: key
+    };
+    if (await db.update(values, filter) !== 1) throw new Error('Stale provider');
+  }
+
+  async select(id: string): Promise<void> {
+    const db = await this.database();
+    await db.executeSql('UPDATE providers SET active = (id = ?)', [id]);
+  }
+
+  async remove(id: string): Promise<void> {
+    const db = await this.database();
+    await db.delete(new relationalStore.RdbPredicates('providers').equalTo('id', id));
+  }
+
+  async credential(item: Provider, activeOnly: boolean): Promise<string> {
+    const db = await this.database();
+    const rows = await db.querySql('SELECT secret FROM providers WHERE id = ? AND endpoint = ? AND model = ?' +
+      (activeOnly ? ' AND active = 1' : ''),
+      [item.id, item.endpoint, item.model]);
+    try {
+      return rows.goToNextRow() ? rows.getString(0) : '';
+    } finally {
+      rows.close();
+    }
+  }
+
+  async ask(item: Provider, prompt: string, turns: ChatTurn[], question: string): Promise<string> {
+    const key = await this.credential(item, true).catch(() => '');
+    if (!key) throw new Error('请重新选择模型提供商');
+    const request = http.createHttp();
+    let response: http.HttpResponse;
+    try {
+      response = await request.request(item.endpoint, {
+        method: http.RequestMethod.POST,
+        header: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+        extraData: chatBody(item.model, prompt, turns, question),
+        usingCache: false, maxRedirects: 0, connectTimeout: 15000, readTimeout: 90000,
+        expectDataType: http.HttpDataType.STRING
+      });
+    } catch {
+      throw new Error('连接失败，请检查网络和接口地址');
+    } finally {
+      request.destroy();
+    }
+    const code = response.responseCode;
+    if (code === 401 || code === 403) throw new Error('请检查 API Key 和模型权限');
+    if (code === 429) throw new Error('请求过多或额度不足');
+    if (code !== 200) throw new Error('请求失败（' + code + '），请检查接口和模型 ID');
+    const answer = chatAnswer(response.result as string);
+    if (!answer) throw new Error('未收到有效回答，请检查接口是否兼容');
+    return answer;
+  }
+}
+
+export const chatProviders = new ProviderStore();
