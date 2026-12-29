@@ -3,6 +3,7 @@ import { http } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
 import { hostContext } from '../constants/BasicConstants';
 import { ChatTurn } from './AIChatStore';
+import { ChatImage, imageUrls } from './ChatImages';
 import { ChatStream, chatBody, chatEndpoint, ChatReply, Provider, ThinkingMode } from './ChatProtocol';
 
 export interface ProviderList {
@@ -34,6 +35,10 @@ class ProviderStore {
       id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, endpoint TEXT NOT NULL,
       model TEXT NOT NULL, secret TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0,
       context_turns INTEGER NOT NULL DEFAULT 0, thinking_mode INTEGER NOT NULL DEFAULT 0)`);
+    const columns = await db.querySql('SELECT * FROM providers LIMIT 0');
+    const migrate = !columns.columnNames.includes('multimodal');
+    columns.close();
+    if (migrate) await db.executeSql('ALTER TABLE providers ADD COLUMN multimodal INTEGER NOT NULL DEFAULT 0');
     return db;
   }
 
@@ -49,14 +54,14 @@ class ProviderStore {
 
   async list(): Promise<ProviderList> {
     const db = await this.database();
-    const rows = await db.querySql('SELECT id, name, endpoint, model, active, context_turns, thinking_mode ' +
+    const rows = await db.querySql('SELECT id, name, endpoint, model, active, context_turns, thinking_mode, multimodal ' +
       'FROM providers ORDER BY rowid');
     const result: ProviderList = { items: [] };
     try {
       while (rows.goToNextRow()) {
         const item: Provider = { id: rows.getString(0), name: rows.getString(1),
           endpoint: rows.getString(2), model: rows.getString(3), contextTurns: rows.getLong(5),
-          thinkingMode: rows.getLong(6) as ThinkingMode };
+          thinkingMode: rows.getLong(6) as ThinkingMode, multimodal: rows.getLong(7) === 1 };
         result.items.push(item);
         if (rows.getLong(4)) result.active = item;
       }
@@ -71,7 +76,7 @@ class ProviderStore {
     const db = await this.database();
     const values: relationalStore.ValuesBucket = {
       name: item.name, endpoint: item.endpoint, model: item.model, secret: key,
-      context_turns: item.contextTurns, thinking_mode: item.thinkingMode
+      context_turns: item.contextTurns, thinking_mode: item.thinkingMode, multimodal: item.multimodal ? 1 : 0
     };
     if (!item.id) {
       values.id = util.generateRandomUUID();
@@ -95,8 +100,8 @@ class ProviderStore {
   async credential(item: Provider, activeOnly: boolean): Promise<string> {
     const db = await this.database();
     const rows = await db.querySql('SELECT secret FROM providers WHERE id = ? AND endpoint = ? AND model = ?' +
-      ' AND context_turns = ? AND thinking_mode = ?' + (activeOnly ? ' AND active = 1' : ''),
-      [item.id, item.endpoint, item.model, item.contextTurns, item.thinkingMode]);
+      ' AND context_turns = ? AND thinking_mode = ? AND multimodal = ?' + (activeOnly ? ' AND active = 1' : ''),
+      [item.id, item.endpoint, item.model, item.contextTurns, item.thinkingMode, item.multimodal ? 1 : 0]);
     try {
       return rows.goToNextRow() ? rows.getString(0) : '';
     } finally {
@@ -113,12 +118,27 @@ class ProviderStore {
   }
 
   async ask(item: Provider, prompt: string, turns: ChatTurn[], question: string,
-    generation: ChatGeneration, onUpdate: (reply: ChatReply) => void): Promise<ChatReply | undefined> {
+    generation: ChatGeneration, onUpdate: (reply: ChatReply) => void, images: ChatImage[] = []): Promise<ChatReply | undefined> {
     const endpoint = chatEndpoint(item.endpoint);
     if (!endpoint || endpoint !== item.endpoint) throw new Error('请检查提供商的 HTTPS 接口地址');
     const key = await Promise.race([this.credential(item, true).catch(() => ''), generation.stopped.then(() => '')]);
     if (generation.cancelled) return undefined;
     if (!key) throw new Error('请重新选择模型提供商');
+    if (images.length && !item.multimodal) throw new Error('当前模型未开启多模态');
+    const history = item.contextTurns > 0 ? turns.slice(-item.contextTurns) : turns;
+    const historyImages: string[][] = [];
+    let imageSize = 0;
+    if (item.multimodal) {
+      for (const turn of history) {
+        if (generation.cancelled) return undefined;
+        const previous = await imageUrls(turn.images ?? []);
+        historyImages.push(previous);
+        for (const url of previous) imageSize += url.length;
+        if (imageSize > 16 * 1024 * 1024) throw new Error('历史图片过多，请在提供商设置中减少上下文轮数');
+      }
+    }
+    const urls = await imageUrls(images);
+    if (generation.cancelled) return undefined;
     const request = http.createHttp();
     const stream = new ChatStream(item.thinkingMode);
     const decoder = util.TextDecoder.create('utf-8');
@@ -139,7 +159,7 @@ class ProviderStore {
       const response = request.requestInStream(endpoint, {
         method: http.RequestMethod.POST,
         header: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
-        extraData: chatBody(item.model, prompt, turns, question, item.contextTurns, item.thinkingMode, true),
+        extraData: chatBody(item.model, prompt, history, question, 0, item.thinkingMode, true, urls, historyImages),
         usingCache: false, maxRedirects: 0, connectTimeout: 15000, readTimeout: 90000
       });
       // destroy() may never emit dataEnd. Let stop release both waits.
@@ -159,7 +179,10 @@ class ProviderStore {
     }
     if (code === 401 || code === 403) throw new Error('请检查 API Key 和模型权限');
     if (code === 429) throw new Error('请求过多或额度不足');
-    if (code === 413) throw new Error('请求过大，请在提供商设置中减少上下文轮数');
+    if (code === 413) throw new Error('请求过大，请减少图片或上下文轮数');
+    if ((code === 400 || code === 422) && (images.length || imageSize)) {
+      throw new Error('请求失败（' + code + '），请检查模型是否支持图片输入及图片数量限制');
+    }
     if ((code === 400 || code === 422) && item.thinkingMode !== ThinkingMode.Unset) {
       throw new Error('请求失败（' + code + '），请检查模型 ID 和思考模式是否与接口匹配');
     }

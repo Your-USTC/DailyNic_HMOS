@@ -10,7 +10,7 @@ export function ChatProvidersBuilder(name: string, param?: string) {
 }
 
 const EMPTY_PROVIDER: Provider = { id: '', name: '', endpoint: '', model: '', contextTurns: 0,
-  thinkingMode: ThinkingMode.Unset };
+  thinkingMode: ThinkingMode.Unset, multimodal: false };
 
 interface ThinkingOption extends SelectOption {
   mode: ThinkingMode;
@@ -41,6 +41,7 @@ struct ChatProviders {
   @State private label: string = '';
   @State private address: string = '';
   @State private model: string = '';
+  @State private multimodal: boolean = false;
   @State private thinkingMode: ThinkingMode = ThinkingMode.Unset;
   @State private showThinkingHint: boolean = false;
   @State private contextTurns: string = '';
@@ -95,6 +96,7 @@ struct ChatProviders {
     this.label = item.name;
     this.address = item.endpoint;
     this.model = item.model;
+    this.multimodal = item.multimodal;
     this.thinkingMode = item.thinkingMode;
     this.contextTurns = item.contextTurns ? String(item.contextTurns) : '';
     this.error = '';
@@ -153,7 +155,7 @@ struct ChatProviders {
     }
     const item: Provider = { id: this.original.id, name: this.label.trim(),
       endpoint: chatEndpoint(this.address), model: this.model.trim(), contextTurns: Number(turns),
-      thinkingMode: this.thinkingMode };
+      thinkingMode: this.thinkingMode, multimodal: this.multimodal };
     const secret = this.apiKey.trim();
     if (!item.name || !item.model) {
       this.error = '请填写提供商名称和模型 ID';
@@ -254,6 +256,13 @@ struct ChatProviders {
         Text('模型 ID')
         TextInput({ text: this.model, placeholder: '填写提供商指定的模型 ID' })
           .onChange((value: string) => this.model = value)
+        Row() {
+          Text('多模态（图片输入）').layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.multimodal })
+            .onChange((value: boolean) => this.multimodal = value)
+        }.width('100%')
+        Text('开启后，当前消息及上下文中的图片会发送给此模型。请确认接口支持 image_url。')
+          .fontSize(13).fontColor($r('app.color.transparent_text'))
         Row({ space: 6 }) {
           Text('思考模式')
           Image($r('app.media.info_circle'))
@@ -322,7 +331,8 @@ struct ChatProviders {
         Column({ space: 5 }) {
           Text(item.name).fontSize(17).fontWeight(FontWeight.Medium)
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text(item.model + ' · ' + contextLabel(item.contextTurns)).fontSize(14).fontColor($r('app.color.transparent_text'))
+          Text(item.model + (item.multimodal ? ' · 多模态' : '') + ' · ' + contextLabel(item.contextTurns))
+            .fontSize(14).fontColor($r('app.color.transparent_text'))
           Text('思考模式：' + (THINKING_OPTIONS[thinkingIndex(item.thinkingMode)]?.value ?? '未设置'))
             .fontSize(14).fontColor($r('app.color.transparent_text'))
           Text(item.endpoint).fontSize(12).fontColor($r('app.color.transparent_text'))

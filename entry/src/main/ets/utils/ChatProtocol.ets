@@ -18,6 +18,7 @@ export interface Provider {
   model: string;
   contextTurns: number;
   thinkingMode: ThinkingMode;
+  multimodal: boolean;
 }
 
 export function contextLabel(turns: number): string {
@@ -32,9 +33,27 @@ export function chatEndpoint(value: string): string {
   return base.endsWith('/chat/completions') ? base : base + '/chat/completions';
 }
 
+interface ImageUrl {
+  url: string;
+}
+
+interface ContentPart {
+  type: string;
+  text?: string;
+  image_url?: ImageUrl;
+}
+
+function userContent(text: string, images: string[]): string | ContentPart[] {
+  if (!images.length) return text || '[图片]';
+  const parts: ContentPart[] = [];
+  if (text) parts.push({ type: 'text', text: text });
+  for (const url of images) parts.push({ type: 'image_url', image_url: { url: url } });
+  return parts;
+}
+
 interface Message {
   role: string;
-  content: string;
+  content: string | ContentPart[];
 }
 
 interface Thinking {
@@ -73,16 +92,17 @@ export interface ChatReply {
 }
 
 export function chatBody(model: string, prompt: string, turns: ChatTurn[], question: string,
-  contextTurns: number = 0, mode: ThinkingMode = ThinkingMode.Unset, stream: boolean = false): string {
+  contextTurns: number = 0, mode: ThinkingMode = ThinkingMode.Unset, stream: boolean = false,
+  images: string[] = [], historyImages: string[][] = []): string {
   const messages: Message[] = [];
   if (prompt.trim()) messages.push({ role: 'system', content: prompt });
   const start = contextTurns > 0 ? Math.max(0, turns.length - contextTurns) : 0;
   for (let i = start; i < turns.length; i++) {
     const turn = turns[i];
-    messages.push({ role: 'user', content: turn.question });
+    messages.push({ role: 'user', content: userContent(turn.question, historyImages[i] ?? []) });
     messages.push({ role: 'assistant', content: turn.answer });
   }
-  messages.push({ role: 'user', content: question });
+  messages.push({ role: 'user', content: userContent(question, images) });
   const body: ChatRequest = { model: model, messages: messages, stream: stream };
   switch (mode) {
     case ThinkingMode.DeepSeekOn:

@@ -21,6 +21,26 @@ function bubble(role, text, label = role === 'preview' ? '输入预览' : '我')
   return node;
 }
 
+function questionBubble(turn) {
+  const node = bubble('user', turn.question);
+  if (!turn.images?.length) return node;
+  const gallery = document.createElement('div');
+  gallery.className = 'attachments';
+  turn.images.forEach(({ thumbnail }, index) => {
+    if (!thumbnail.startsWith('data:image/jpeg;base64,')) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    const image = document.createElement('img');
+    image.alt = '预览图片 ' + (index + 1);
+    image.src = thumbnail;
+    button.append(image);
+    button.addEventListener('click', () => window.chatActions.perform('preview:' + index, turn.seq));
+    gallery.append(button);
+  });
+  node.prepend(gallery);
+  return node;
+}
+
 function renderText(node, text) {
   try {
     node.innerHTML = md.render(text);
@@ -124,7 +144,7 @@ window.startReply = (turn, avatar) => {
   const node = reply({ nickname: turn.nickname, answer: '' }, avatar);
   const body = document.createElement('div');
   node.append(body);
-  pair.append(bubble('user', turn.question), node);
+  pair.append(questionBubble(turn), node);
   log.append(pair);
   pending = { pair, body };
   window.updateReply(turn);
@@ -165,8 +185,9 @@ window.renderChat = (turns, reset, avatars = {}) => {
     actions.append(actionButton('复制回答', 'copyAnswer', turn.seq),
       actionButton('创建新分支', 'branch', turn.seq),
       actionButton('删除本轮', 'delete', turn.seq));
-    pair.append(bubble('user', turn.question), actionButton('复制问题', 'copyQuestion', turn.seq),
-      reply(turn, avatars[turn.avatar]), actions);
+    pair.append(questionBubble(turn));
+    if (turn.question) pair.append(actionButton('复制问题', 'copyQuestion', turn.seq));
+    pair.append(reply(turn, avatars[turn.avatar]), actions);
     log.append(pair);
     const panel = pair.querySelector('details.thinking');
     if (expanded && panel) panel.open = true;

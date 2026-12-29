@@ -58,6 +58,9 @@ button svg {
   stroke-linejoin: round;
 }
 button:active { background: #8882; }
+.attachments { display: flex; flex-wrap: wrap; gap: 6px; }
+.attachments button, .attachments img { width: 76px; height: 76px; border-radius: 10px; object-fit: cover; }
+.user + article { margin-top: 12px; }
 .copyQuestion { margin-left: auto; }
 .delete { margin-left: auto; color: #b82934; }
 @media (prefers-color-scheme: dark) {
