@@ -119,6 +119,11 @@
       "name": "AIChat",
       "pageSourceFile": "src/main/ets/pages/AIChat.ets",
       "buildFunction": "AIChatBuilder"
+    },
+    {
+      "name": "ChatPersonas",
+      "pageSourceFile": "src/main/ets/pages/ChatPersonas.ets",
+      "buildFunction": "ChatPersonasBuilder"
     }
   ]
 }

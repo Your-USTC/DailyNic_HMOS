@@ -3,7 +3,7 @@ import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { FrameCallback } from '@kit.ArkUI';
 import { hostContext } from '../constants/BasicConstants';
-import { aiChatStore, CHAT_CHANGED, ChatTurn, SavedTurn } from '../utils/AIChatStore';
+import { aiChatStore, CHAT_CHANGED, ChatTurn, DEFAULT_PERSONA, Persona, SavedTurn } from '../utils/AIChatStore';
 import {
   FORMAT_SECTION, FORMULA_SECTIONS, formulaAt, FormulaKey, FormulaRange, FormulaSection, insertFormula, shiftFields
 } from '../utils/ChatFormula';
@@ -74,6 +74,10 @@ struct AIChat {
   @State private selectionEnd: number = 0;
   chatId: string = '';
   @State private messages: SavedTurn[] = [];
+  private avatars: Record<string, string> = {};
+  @State private personas: Persona[] = [DEFAULT_PERSONA];
+  @State private personasReady: boolean = false;
+  private pathStack: NavPathStack = new NavPathStack();
   @State private loading: boolean = false;
   @State private loadFailed: boolean = false;
   @State private saving: boolean = false;
@@ -166,6 +170,7 @@ struct AIChat {
     this.loading = false;
     this.loadFailed = false;
     this.messages = [];
+    this.avatars = {};
     this.render([], true);
     if (clearDraft) this.clearInput();
   }
@@ -175,10 +180,11 @@ struct AIChat {
     this.loading = true;
     this.loadFailed = false;
     try {
-      const turns = await aiChatStore.load(id);
+      const chat = await aiChatStore.load(id);
       if (id !== this.chatId) return;
-      this.messages = turns;
-      this.render(turns, true);
+      this.avatars = chat.avatars;
+      this.messages = chat.turns;
+      this.render(chat.turns, true);
     } catch {
       if (id === this.chatId) this.loadFailed = true;
     } finally {
@@ -186,11 +192,15 @@ struct AIChat {
     }
   }
 
-  private render(turns: ChatTurn[], reset: boolean): void {
+  private render(turns: SavedTurn[], reset: boolean): void {
     if (!this.ready) {
       return;
     }
-    this.controller.runJavaScript(`window.renderChat(${JSON.stringify(turns)}, ${reset})`)
+    const images: Record<string, string> = {};
+    turns.forEach((turn: SavedTurn) => {
+      if (turn.avatar && this.avatars[turn.avatar]) images[turn.avatar] = this.avatars[turn.avatar];
+    });
+    this.controller.runJavaScript(`window.renderChat(${JSON.stringify(turns)}, ${reset}, ${JSON.stringify(images)})`)
       .catch(() => {
         this.renderFailed = true;
       });
@@ -281,9 +291,22 @@ struct AIChat {
     }));
   }
 
+  private async loadPersonas(): Promise<void> {
+    try {
+      this.personas = await aiChatStore.personas();
+      this.personasReady = true;
+    } catch {
+      this.getUIContext().getPromptAction().showToast({ message: '人设读取失败，点击人设重试' });
+    }
+  }
+
+  private managePersonas(): void {
+    this.pathStack.pushPath({ name: 'ChatPersonas' });
+  }
+
   private async send(text: string): Promise<void> {
     const question = text.trim();
-    if (!question || this.saving || this.loading || this.loadFailed) {
+    if (!question || this.saving || this.loading || this.loadFailed || !this.personasReady) {
       return;
     }
     const example = EXAMPLES.find((item: ChatTurn) => item.question === question);
@@ -294,8 +317,10 @@ struct AIChat {
     const id = this.chatId;
     this.saving = true;
     try {
-      const saved = await aiChatStore.append(id, turn);
+      const persona = this.personas[0];
+      const saved = await aiChatStore.append(id, turn, persona);
       if (id !== this.chatId) return;
+      if (persona.avatarId) this.avatars[persona.avatarId] = persona.avatar;
       this.chatId = saved.id;
       this.messages.push(saved.turn);
       this.render([saved.turn], false);
@@ -312,9 +337,11 @@ struct AIChat {
   @Builder
   welcome() {
     Column({ space: 12 }) {
-      Image($r('app.media.AIZhuShou'))
-        .width(64).height(64).borderRadius(18)
-      Text('今天想学点什么？')
+      Image(this.personas[0].avatar || $r('app.media.AIZhuShou')).alt($r('app.media.AIZhuShou'))
+        .width(64).height(64).borderRadius(18).objectFit(ImageFit.Cover)
+        .onClick(() => this.managePersonas())
+      Text(this.personas[0].nickname)
+        .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         .fontSize(24).fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.normal_text'))
       Text('选一个问题，体验示例对话')
@@ -528,6 +555,9 @@ struct AIChat {
         .enabled(!this.saving && !this.loading && !this.loadFailed)
         .backgroundColor($r('app.color.grid_background'))
         .alignItems(VerticalAlign.Center)
+        Text('人设 · ' + this.personas[0].nickname + '  ›')
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .fontSize(14).fontColor($r('app.color.active_text')).onClick(() => this.managePersonas())
         Text('本地演示 · 未连接 AI 服务 · 对话保存在本机')
           .fontSize(12).fontColor($r('app.color.transparent_text'))
       }
@@ -540,9 +570,16 @@ struct AIChat {
       this.toggleFormula();
       return true;
     })
-    .menus([{ value: '新对话', icon: $r('app.media.doc_plaintext_and_pencil'), action: () => {
+    .menus([{ value: '人设管理', icon: $r('app.media.person'), action: () => this.managePersonas() },
+      { value: '新对话', icon: $r('app.media.doc_plaintext_and_pencil'), action: () => {
       if (!this.saving) this.newChat();
     } }])
     .backgroundColor($r('app.color.normal_background'))
+    .onReady((context: NavDestinationContext) => {
+      this.pathStack = context.pathStack;
+    })
+    .onShown(() => {
+      this.loadPersonas();
+    })
   }
 }

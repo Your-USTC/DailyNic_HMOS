@@ -13,15 +13,36 @@ md.renderer.rules.link_open = () => '<span class="link">';
 md.renderer.rules.link_close = () => '</span>';
 md.renderer.rules.image = (tokens, i) => md.utils.escapeHtml(tokens[i].content);
 
-function bubble(role, text) {
+function bubble(role, text, label = role === 'preview' ? '输入预览' : '我') {
   const node = document.createElement('article');
   node.className = role;
-  node.setAttribute('aria-label', role === 'preview' ? '输入预览' : role === 'user' ? '我' : 'AI 助手');
+  node.setAttribute('aria-label', label);
   try {
     node.innerHTML = md.render(text);
   } catch {
     node.textContent = text;
   }
+  return node;
+}
+
+function reply(turn, avatarData) {
+  const name = turn.nickname || 'AI 助手';
+  const node = bubble('assistant', turn.answer, name);
+  const heading = document.createElement('div');
+  heading.className = 'identity';
+  const avatar = document.createElement('span');
+  avatar.setAttribute('aria-hidden', 'true');
+  avatar.textContent = name === 'AI 助手' ? 'AI' : Array.from(name)[0];
+  if (typeof avatarData === 'string' && avatarData.startsWith('data:image/jpeg;base64,')) {
+    const image = document.createElement('img');
+    image.alt = '';
+    image.loading = 'lazy';
+    image.onerror = () => image.remove();
+    image.src = avatarData;
+    avatar.append(image);
+  }
+  heading.append(avatar, name);
+  node.prepend(heading);
   return node;
 }
 
@@ -68,7 +89,7 @@ function actionButton(label, action, seq) {
 
 window.removeTurn = seq => document.getElementById('turn-' + seq)?.remove();
 
-window.renderChat = (turns, reset) => {
+window.renderChat = (turns, reset, avatars = {}) => {
   if (reset) log.replaceChildren();
   for (const turn of turns) {
     const pair = document.createElement('div');
@@ -79,7 +100,7 @@ window.renderChat = (turns, reset) => {
       actionButton('创建新分支', 'branch', turn.seq),
       actionButton('删除本轮', 'delete', turn.seq));
     pair.append(bubble('user', turn.question), actionButton('复制问题', 'copyQuestion', turn.seq),
-      bubble('assistant', turn.answer), actions);
+      reply(turn, avatars[turn.avatar]), actions);
     log.append(pair);
   }
   requestAnimationFrame(() => {
