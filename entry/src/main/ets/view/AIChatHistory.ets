@@ -97,7 +97,7 @@ export struct AIChatHistory {
             }
             .padding({ right: 6 }).borderRadius(16).backgroundColor($r('app.color.grid_background'))
           }
-        }, (chat: ChatSummary) => `${chat.id}-${chat.count}`)
+        }, (chat: ChatSummary) => `${chat.id}-${chat.count}-${chat.title}`)
       }
     }
     .width('100%').height('100%').padding({ left: 16, right: 16 })

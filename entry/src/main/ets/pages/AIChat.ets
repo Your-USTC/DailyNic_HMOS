@@ -1,4 +1,6 @@
 import { formulaIcons } from '../utils/FormulaIcons';
+import RenameDialog from '../view/RenameDialog';
+import UnifiedPreferences, { CHAT_AUTO_TITLE_KEY } from '../utils/UnifyPreference';
 import { ChatGeneration, chatProviders } from '../utils/ChatProviders';
 import { ChatReply, contextLabel, Provider } from '../utils/ChatProtocol';
 import { webview } from '@kit.ArkWeb';
@@ -60,6 +62,9 @@ struct AIChat {
   @State private selectionStart: number = 0;
   @State private selectionEnd: number = 0;
   chatId: string = '';
+  @State private chatTitle: string = '';
+  private titleRequest: number = 0;
+  private renameController?: CustomDialogController;
   @State private messages: SavedTurn[] = [];
   private avatars: Record<string, string> = {};
   @State private personas: Persona[] = [DEFAULT_PERSONA];
@@ -113,6 +118,8 @@ struct AIChat {
       const branch = await aiChatStore.branch(id, seq);
       if (id !== this.chatId) return;
       this.chatId = branch.id;
+      this.chatTitle = '';
+      this.refreshTitle();
       this.messages = branch.turns;
       this.render(this.messages, true);
       this.getUIContext().getPromptAction().showToast({ message: '已切换到新分支，原对话保留在历史记录中' });
@@ -138,9 +145,49 @@ struct AIChat {
     }
   }
 
-  private onChanged = (deletedId: string): void => {
+  private async refreshTitle(): Promise<void> {
+    const id = this.chatId;
+    const request = ++this.titleRequest;
+    try {
+      const title = await aiChatStore.getTitle(id);
+      if (id === this.chatId && request === this.titleRequest) this.chatTitle = title;
+    } catch {
+      if (id === this.chatId && request === this.titleRequest) {
+        this.getUIContext().getPromptAction().showToast({ message: '读取对话标题失败' });
+      }
+    }
+  }
+
+  private openRenameDialog(): void {
+    const id = this.chatId;
+    this.renameController = new CustomDialogController({
+      builder: RenameDialog({
+        name: this.chatTitle,
+        message: '请输入对话标题',
+        onConfirm: (name: string) => {
+          if (id !== this.chatId) return;
+          const title = name.trim();
+          if (!title) {
+            this.getUIContext().getPromptAction().showToast({ message: '对话标题不能为空' });
+          } else if (!id) {
+            this.chatTitle = title;
+          } else {
+            aiChatStore.rename(id, title).catch(() => {
+              this.getUIContext().getPromptAction().showToast({ message: '修改标题失败，请重试' });
+            });
+          }
+        }
+      }),
+      gridCount: 4
+    });
+    this.renameController.open();
+  }
+
+  private onChanged = (deletedId: string, titleId?: string): void => {
     if (deletedId && deletedId === this.chatId) {
       this.newChat(false);
+    } else if (titleId && titleId === this.chatId) {
+      this.refreshTitle();
     }
   };
 
@@ -161,6 +208,7 @@ struct AIChat {
   private newChat(clearDraft: boolean = true): void {
     this.pendingTurn = undefined;
     this.chatId = '';
+    this.chatTitle = '';
     this.loading = false;
     this.loadFailed = false;
     this.messages = [];
@@ -171,6 +219,7 @@ struct AIChat {
 
   private async restore(): Promise<void> {
     const id = this.chatId;
+    this.refreshTitle();
     this.loading = true;
     this.loadFailed = false;
     try {
@@ -351,9 +400,20 @@ struct AIChat {
         return;
       }
       const turn: ChatTurn = { question: question, answer: reply.answer, reasoning: reply.reasoning };
-      const saved = await aiChatStore.append(id, turn, persona);
+      const initialTitle = id ? '' : this.chatTitle;
+      const saved = await aiChatStore.append(id, turn, persona, initialTitle);
+      if (!id && !initialTitle && !generation.cancelled && UnifiedPreferences.getBoolSync(CHAT_AUTO_TITLE_KEY, false)) {
+        chatProviders.summarizeTitle(provider, turn)
+          .then(async (title: string) => {
+            if (title && UnifiedPreferences.getBoolSync(CHAT_AUTO_TITLE_KEY, false)) {
+              await aiChatStore.updateTitle(saved.id, saved.turn.seq, title);
+            }
+          })
+          .catch(() => { /* 保留首条提问作为标题 */ });
+      }
       if (id !== this.chatId) return;
       this.chatId = saved.id;
+      if (!id && !initialTitle) this.refreshTitle();
       this.messages.push(saved.turn);
       this.render([saved.turn], false);
       this.clearInput();
@@ -585,36 +645,12 @@ struct AIChat {
               .fontColor(this.formulaMode ? Color.White : $r('app.color.active_text'))
               .focusOnTouch(false)
               .onClick(() => this.toggleFormula())
-            Button({ type: ButtonType.Circle }) {
-              Image($r('app.media.person'))
-                .width(22).height(22).fillColor($r('app.color.active_text'))
-            }
-            .width(40)
-            .height(40)
-            .padding(0)
-            .backgroundColor(Color.Transparent)
-            .focusOnTouch(false)
-            .accessibilityText('人设：' + this.personas[0].nickname)
-            .enabled(!this.saving)
-            .onClick(() => this.managePersonas())
-            Button({ type: ButtonType.Circle }) {
-              Image($r('app.media.setting'))
-                .width(22).height(22).fillColor($r('app.color.active_text'))
-            }
-            .width(40)
-            .height(40)
-            .padding(0)
-            .backgroundColor(Color.Transparent)
-            .focusOnTouch(false)
-            .accessibilityText('提供商：' + (this.provider?.name ?? '管理'))
-            .enabled(!this.saving)
-            .onClick(() => this.pathStack.pushPath({ name: 'ChatProviders' }))
-
-            Text('请先选择模型提供商')
-              .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-              .fontSize(12).fontColor($r('app.color.red'))
+            Text(this.provider ? this.provider.name : '请先选择模型提供商')
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .fontSize(12).fontColor(this.provider ? $r('app.color.transparent_text') : $r('app.color.red'))
               .layoutWeight(1)
-              .visibility(this.provider ? Visibility.Hidden : Visibility.Visible)
+              .enabled(!this.saving)
+              .onClick(() => this.pathStack.pushPath({ name: 'ChatProviders' }))
             Button(this.asking ? '停止生成' : '发送')
               .height(40)
               .fontSize(15)
@@ -636,13 +672,18 @@ struct AIChat {
       .width('100%').constraintSize({ maxWidth: 760 }).height('100%')
       .padding({ left: 16, right: 16, bottom: 12 })
     }
-    .title('AI 对话')
+    .title({ main: this.chatTitle || '新对话', sub: this.personas[0].nickname })
     .onBackPressed(() => {
       if (!this.formulaMode) return false;
       this.toggleFormula();
       return true;
     })
-    .menus([{ value: '新对话', icon: $r('app.media.doc_plaintext_and_pencil'), action: () => {
+    .menus([{ value: '编辑标题', icon: $r('app.media.rename'),
+      isEnabled: !this.saving && !this.loading && !this.loadFailed,
+      action: () => this.openRenameDialog()
+    }, { value: '对话设置', icon: $r('app.media.setting'), action: () => {
+      if (!this.saving) this.pathStack.pushPath({ name: 'ChatSettings' });
+    } }, { value: '新对话', icon: $r('app.media.doc_plaintext_and_pencil'), action: () => {
       if (!this.saving) this.newChat();
     } }])
     .backgroundColor($r('app.color.normal_background'))

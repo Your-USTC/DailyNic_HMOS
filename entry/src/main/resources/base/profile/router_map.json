@@ -121,6 +121,11 @@
       "buildFunction": "AIChatBuilder"
     },
     {
+      "name": "ChatSettings",
+      "pageSourceFile": "src/main/ets/pages/ChatSettings.ets",
+      "buildFunction": "ChatSettingsBuilder"
+    },
+    {
       "name": "ChatPersonas",
       "pageSourceFile": "src/main/ets/pages/ChatPersonas.ets",
       "buildFunction": "ChatPersonasBuilder"

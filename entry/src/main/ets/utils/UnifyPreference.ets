@@ -2,6 +2,7 @@
 import { preferences } from '@kit.ArkData';
 
 export const PREF_NAME = 'unified_preference';
+export const CHAT_AUTO_TITLE_KEY = 'chatAutoTitle';
 
 export const LAST_DAY_KEY = 'lastDay';
 export const TOTAL_DAYS_KEY = 'totalDays';

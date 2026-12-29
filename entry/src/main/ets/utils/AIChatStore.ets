@@ -57,21 +57,9 @@ class AIChatStore {
     });
     await db.executeSql(`CREATE TABLE IF NOT EXISTS turns (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL,
-      question TEXT NOT NULL, answer TEXT NOT NULL, reasoning TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL)`);
+      question TEXT NOT NULL, answer TEXT NOT NULL, reasoning TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL,
+      nickname TEXT NOT NULL DEFAULT 'AI 助手', avatar TEXT NOT NULL DEFAULT '')`);
     await db.executeSql('CREATE INDEX IF NOT EXISTS chat_order ON turns(chat, seq)');
-    // Older conversations may lack assistant identities or reasoning.
-    const columns = await db.querySql('SELECT * FROM turns LIMIT 0');
-    const names = columns.columnNames;
-    columns.close();
-    if (!names.includes('reasoning')) {
-      await db.executeSql("ALTER TABLE turns ADD COLUMN reasoning TEXT NOT NULL DEFAULT ''");
-    }
-    if (!names.includes('nickname')) {
-      await db.executeSql("ALTER TABLE turns ADD COLUMN nickname TEXT NOT NULL DEFAULT 'AI 助手'");
-    }
-    if (!names.includes('avatar')) {
-      await db.executeSql("ALTER TABLE turns ADD COLUMN avatar TEXT NOT NULL DEFAULT ''");
-    }
     // Both persona and turn avatar columns reference immutable local thumbnails.
     await db.executeSql('CREATE TABLE IF NOT EXISTS avatars (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL)');
     await db.executeSql(`CREATE TABLE IF NOT EXISTS personas (
@@ -79,7 +67,7 @@ class AIChatStore {
       prompt TEXT NOT NULL, active INTEGER NOT NULL)`);
     await db.executeSql(`CREATE TABLE IF NOT EXISTS chats (
       id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, updatedAt INTEGER NOT NULL,
-      count INTEGER NOT NULL, lastSeq INTEGER NOT NULL)`);
+      count INTEGER NOT NULL, lastSeq INTEGER NOT NULL, manualTitle INTEGER NOT NULL DEFAULT 0)`);
     return db;
   }
 
@@ -158,7 +146,7 @@ class AIChatStore {
     });
   }
 
-  async append(id: string, turn: ChatTurn, persona: Persona): Promise<AppendedTurn> {
+  async append(id: string, turn: ChatTurn, persona: Persona, initialTitle: string = ''): Promise<AppendedTurn> {
     const chat = id || util.generateRandomUUID();
     let seq = 0;
     await this.write(async (tx: relationalStore.Transaction) => {
@@ -168,8 +156,9 @@ class AIChatStore {
         nickname: persona.nickname, avatar: persona.avatarId
       });
       if (!id) {
-        await tx.execute(`INSERT INTO chats (id, title, updatedAt, count, lastSeq)
-          VALUES (?, substr(?, 1, 80), ?, 1, ?)`, [chat, turn.question, created, seq]);
+        await tx.execute(`INSERT INTO chats (id, title, updatedAt, count, lastSeq, manualTitle)
+          VALUES (?, COALESCE(NULLIF(?, ''), substr(?, 1, 80)), ?, 1, ?, ?)`,
+          [chat, initialTitle, turn.question, created, seq, initialTitle ? 1 : 0]);
       } else {
         const changed = await tx.execute(`UPDATE chats SET updatedAt = ?, count = count + 1,
           lastSeq = ? WHERE id = ?`, [created, seq, chat]);
@@ -246,6 +235,34 @@ class AIChatStore {
     return branch;
   }
 
+  async getTitle(id: string): Promise<string> {
+    const db = await this.database();
+    const rows = await db.querySql('SELECT title FROM chats WHERE id = ?', [id]);
+    try {
+      return rows.goToNextRow() ? rows.getString(0) : '';
+    } finally {
+      rows.close();
+    }
+  }
+
+  async rename(id: string, title: string): Promise<void> {
+    await this.write(async (tx: relationalStore.Transaction) => {
+      const changed = await tx.execute('UPDATE chats SET title = ?, manualTitle = 1 WHERE id = ?', [title, id]);
+      if (changed !== 1) throw new Error('对话已不存在');
+    });
+    hostContext().eventHub.emit(CHAT_CHANGED, '', id);
+  }
+
+  async updateTitle(id: string, firstSeq: number, title: string): Promise<void> {
+    let changed = false;
+    await this.write(async (tx: relationalStore.Transaction) => {
+      // 标题返回时，用户可能已删除该对话或首轮消息。
+      changed = await tx.execute(`UPDATE chats SET title = ? WHERE id = ? AND manualTitle = 0
+        AND (SELECT MIN(seq) FROM turns WHERE chat = ?) = ?`, [title, id, id, firstSeq]) === 1;
+    });
+    if (changed) hostContext().eventHub.emit(CHAT_CHANGED, '', id);
+  }
+
   async removeTurn(id: string, seq: number): Promise<void> {
     let empty = false;
     await this.write(async (tx: relationalStore.Transaction) => {
@@ -255,10 +272,8 @@ class AIChatStore {
       await this.pruneAvatars(tx);
       const changed = await tx.execute(`UPDATE chats SET count = count - 1,
         lastSeq = (SELECT MAX(seq) FROM turns WHERE chat = ?),
-        updatedAt = ?,
-        title = CASE WHEN id LIKE 'branch-%' THEN '分支 · ' ELSE '' END ||
-          (SELECT substr(question, 1, 80) FROM turns WHERE chat = ? ORDER BY seq LIMIT 1)
-        WHERE id = ? AND count > 1`, [id, Date.now(), id, id]);
+        updatedAt = ?
+        WHERE id = ? AND count > 1`, [id, Date.now(), id]);
       if (changed !== 1) {
         empty = true;
         await tx.delete(new relationalStore.RdbPredicates('chats').equalTo('id', id));

@@ -1812,13 +1812,27 @@ struct Index {
                 action: (): void => this.toggleFunctionSearch()
               }
             }]
+          } : this.currentIndex === 2 ? {
+            value: [{
+              content: {
+                icon: $r('app.media.setting'),
+                action: (): void => {
+                  this.pageInfo.clear();
+                  this.pageInfo.pushPath({ name: 'ChatSettings' });
+                }
+              }
+            }, {
+              content: {
+                icon: $r('app.media.doc_plaintext_and_pencil'),
+                action: (): void => this.openChat('')
+              }
+            }]
           } : {
             value: [{
               content: {
-                icon: this.currentIndex === 2 ? $r('app.media.doc_plaintext_and_pencil') : $r('app.media.person'),
+                icon: $r('app.media.person'),
                 action: (): void => {
-                  if (this.currentIndex === 2) this.openChat('');
-                  else pushNewUrl($r('app.string.GeRenZhongXin'), 'https://id.ustc.edu.cn/gate/cas-success/personal-center-home-page', this.pageInfo);
+                  pushNewUrl($r('app.string.GeRenZhongXin'), 'https://id.ustc.edu.cn/gate/cas-success/personal-center-home-page', this.pageInfo);
                 }
               }
             }]
