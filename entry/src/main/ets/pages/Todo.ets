@@ -2,7 +2,7 @@ import BackgroundImage, { presetColor } from '../utils/BgImageManager';
 import MessageDialog from '../view/MessageDialog';
 import {
   TodoItem, TodoType, SubmitChannel, IndexedTodoItem, getItems,
-  addItem, updateItem, removeItem, filterItems, getEffectiveTime, todoTimeDescription,
+  addItem, updateItem, removeItem, removeItems, setItems, filterItems, getEffectiveTime, todoTimeDescription,
   importImage, DEFAULT_PRIORITY, MAX_PRIORITY
 } from '../utils/TodoStorage';
 import ScheduleManager from '../utils/Classes/ScheduleManager';
@@ -100,6 +100,9 @@ struct TodoPage {
   }
 
   aboutToDisappear(): void {
+    if (this.searchDebounceTimer !== null) {
+      clearTimeout(this.searchDebounceTimer);
+    }
     const listener = this.autoSyncListener;
     if (listener !== null) {
       hostContext().eventHub.off(AUTO_SYNC_UPDATED_EVENT, listener);
@@ -111,6 +114,9 @@ struct TodoPage {
   @State todoList: IndexedTodoItem[] = [];
   /** 过滤类型：-1 全部，其余为 TodoType */
   @State filterType: number = -1;
+  @State selecting: boolean = false;
+  @State selectedIndices: number[] = [];
+  private selectionSource: TodoItem[] = [];
   @State showSheet: boolean = false;
   /** 正在编辑的条目原始下标，-1 表示新建 */
   @State editingIndex: number = -1;
@@ -123,7 +129,9 @@ struct TodoPage {
   @State searchText: string = '';
   /** 状态过滤：-1 全部，0 未完成，1 已完成（作业以 done || submitted 计） */
   @State filterStatus: number = -1;
-  /** 是否展示筛选栏（类型/课程/状态下拉），搜索框常驻 */
+  @State matchedCount: number = 0;
+  @State completedCount: number = 0;
+  /** 类型与课程筛选可折叠，状态筛选单独展示 */
   @State showFilter: boolean = false;
   /** 编辑弹窗草稿：课程分类 */
   @State draftCourse: string = '';
@@ -165,6 +173,10 @@ struct TodoPage {
   draftSnapshot: DraftSnapshot | null = null;
 
   refresh(): void {
+    // 同步或重新筛选可能改变原始下标，旧选择不能沿用。
+    if (this.selecting) {
+      this.exitSelection();
+    }
     // SegmentButton 的颜色保存在 options 中，主题变化时需手动同步
     const accent = presetColor[BackgroundImage.themeColor].accentColor;
     this.draftTypeOptions.fontColor = accent;
@@ -187,9 +199,6 @@ struct TodoPage {
       if (this.filterCourse !== '' && item.course !== this.filterCourse) {
         return false;
       }
-      if (this.filterStatus >= 0 && (item.done || item.submitted) !== (this.filterStatus === 1)) {
-        return false;
-      }
       if (keyword !== '') {
         const inText = item.text.toLowerCase().includes(keyword);
         const inCourse = (item.course ?? '').toLowerCase().includes(keyword);
@@ -200,9 +209,14 @@ struct TodoPage {
       }
       return true;
     });
-    list.sort((a: IndexedTodoItem, b: IndexedTodoItem): number =>
+    this.matchedCount = list.length;
+    this.completedCount = list.filter((entry: IndexedTodoItem): boolean =>
+      entry.item.done || entry.item.submitted).length;
+    const visible = this.filterStatus < 0 ? list : list.filter((entry: IndexedTodoItem): boolean =>
+      (entry.item.done || entry.item.submitted) === (this.filterStatus === 1));
+    visible.sort((a: IndexedTodoItem, b: IndexedTodoItem): number =>
       getEffectiveTime(a.item) - getEffectiveTime(b.item));
-    this.todoList = list;
+    this.todoList = visible;
   }
 
   /** 从默认学期课表中读取课程名列表（去重），供编辑弹窗快速填写 */
@@ -500,22 +514,87 @@ struct TodoPage {
     } as TodoItem;
   }
 
-  /** 按勾选框上报值写完成状态；值未变化时不落存储，避免 select 回填事件造成振荡 */
-  setDone(indexed: IndexedTodoItem, done: boolean): void {
-    if (indexed.item.done === done) {
-      return;
-    }
+  toggleStatus(indexed: IndexedTodoItem, submission: boolean): void {
     const item = this.copyItem(indexed.item);
-    item.done = done;
+    if (submission) {
+      item.submitted = !item.submitted;
+    } else {
+      item.done = !item.done;
+    }
     updateItem(indexed.index, item);
     this.refresh();
   }
 
-  toggleSubmitted(indexed: IndexedTodoItem): void {
-    const item = this.copyItem(indexed.item);
-    item.submitted = !item.submitted;
-    updateItem(indexed.index, item);
+  enterSelection(): void {
+    if (this.searchDebounceTimer !== null) {
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = null;
+    }
     this.refresh();
+    if (this.todoList.length > 0) {
+      this.selectionSource = getItems().slice();
+      this.selecting = true;
+    }
+  }
+
+  exitSelection(): void {
+    this.selecting = false;
+    this.selectedIndices = [];
+    this.selectionSource = [];
+  }
+
+  toggleSelection(index: number): void {
+    if (!this.selecting) {
+      return;
+    }
+    this.selectedIndices = this.selectedIndices.includes(index) ?
+      this.selectedIndices.filter((value: number): boolean => value !== index) : this.selectedIndices.concat(index);
+  }
+
+  selectionValid(): boolean {
+    const current = getItems();
+    return this.selecting && this.selectedIndices.length > 0 &&
+      this.selectedIndices.every((index: number): boolean => current[index] === this.selectionSource[index]);
+  }
+
+  markSelected(submission: boolean, value: boolean): void {
+    if (this.selectionValid()) {
+      const data = getItems().slice();
+      this.selectedIndices.forEach((index: number): void => {
+        const item = this.copyItem(data[index]);
+        if (submission) {
+          if (item.type !== TodoType.Assignment) {
+            return;
+          }
+          item.submitted = value;
+        } else {
+          item.done = value;
+        }
+        data[index] = item;
+      });
+      setItems(data);
+    }
+    this.refresh();
+  }
+
+  confirmBatchDelete(): void {
+    const source = this.selectionSource;
+    const indices = this.selectedIndices.slice();
+    this.msgDialogController = new CustomDialogController({
+      builder: MessageDialog({
+        message: `确定删除选中的 ${indices.length} 条事项及其附图吗？此操作无法撤销。`,
+        confirmColor: $r('app.color.red'),
+        onConfirm: () => {
+          if (source === this.selectionSource && this.selectionValid()) {
+            removeItems(indices);
+          }
+          this.refresh();
+        }
+      }),
+      autoCancel: true,
+      gridCount: 4
+    });
+    this.msgDialogController.open();
   }
 
   /** 选取相册图片作为附图（可多选）；不立即复制，保存草稿时才导入私有目录 */
@@ -595,10 +674,26 @@ struct TodoPage {
       { value: '作业' }] as SelectOption[];
   }
 
-  /** 状态筛选下拉的选项 */
-  statusSelectOptions(): SelectOption[] {
-    return [{ value: '全部状态' }, { value: '未完成' },
-      { value: '已完成' }] as SelectOption[];
+  @Builder
+  statusTab(label: string, status: number, count: number) {
+    Button(`${label} ${count}`, { type: ButtonType.Capsule })
+      .layoutWeight(1)
+      .height(36)
+      .padding({ left: 4, right: 4 })
+      .fontSize(14)
+      .fontWeight(FontWeight.Medium)
+      .fontColor(this.filterStatus === status ? Color.White : $r('app.color.transparent_text'))
+      .backgroundColor(this.filterStatus === status ?
+        presetColor[BackgroundImage.themeColor].accentColor : Color.Transparent)
+      .onClick(() => {
+        this.filterStatus = status;
+        this.refresh();
+      })
+  }
+
+  isOverdue(item: TodoItem): boolean {
+    const deadline = item.type === TodoType.Assignment ? item.ddl : item.endTime;
+    return !item.done && !item.submitted && deadline !== undefined && deadline <= Date.now();
   }
 
   /** 是否启用了任意过滤/搜索条件（用于空态文案区分） */
@@ -608,16 +703,32 @@ struct TodoPage {
   }
 
   @Builder
-  todoCard(indexed: IndexedTodoItem) {
-    Row({ space: 12 }) {
-      // 完成状态：紧凑圆形勾选，替代原先占位的“完成”按钮
+  statusButton(indexed: IndexedTodoItem, submission: boolean, active: boolean) {
+    Button(submission ? (active ? '已提交' : '未提交') : (active ? '已完成' : '未完成'))
+      .fontSize(13)
+      .height(34)
+      .padding({ left: 12, right: 12 })
+      .fontColor(active ? Color.White : presetColor[BackgroundImage.themeColor].accentColor)
+      .backgroundColor(active ? presetColor[BackgroundImage.themeColor].accentColor :
+        $r('app.color.list_item_count_background'))
+      .hitTestBehavior(this.selecting ? HitTestMode.None : HitTestMode.Default)
+      .onClick(() => this.toggleStatus(indexed, submission))
+  }
 
-      Checkbox()
-        .select(indexed.item.done)
-        .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
-        .onChange((value: boolean) => {
-          this.setDone(indexed, value);
-        });
+  @Builder
+  todoCard(indexed: IndexedTodoItem) {
+    Row({ space: 10 }) {
+      if (this.selecting) {
+        Checkbox()
+          .shape(CheckBoxShape.ROUNDED_SQUARE)
+          .width(22)
+          .height(22)
+          .margin({ top: 2, left: 2, right: 2 })
+          .accessibilityText('选择' + indexed.item.text)
+          .select(this.selectedIndices.includes(indexed.index))
+          .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
+          .hitTestBehavior(HitTestMode.None)
+      }
 
       Column({ space: 5 }) {
         // 标题行：正文为主，课程名作为前置小标签
@@ -648,34 +759,11 @@ struct TodoPage {
             .width('100%')
         }
 
-        // 信息行：时间与徽章同行，左对齐
         Row({ space: 8 }) {
-          if ((indexed.item.priority !== undefined && indexed.item.priority > 0) ||
-            indexed.item.type === TodoType.Assignment) {
-            Row({ space: 4 }) {
-              if (indexed.item.type === TodoType.Assignment) {
-                Text('作业')
-                  .fontSize(10)
-                  .fontColor($r('app.color.transparent_text'))
-                  .padding({ left: 6, right: 6, top: 1, bottom: 1 })
-                  .borderRadius(4)
-                  .backgroundColor($r('app.color.list_item_count_background'))
-              }
-              if (indexed.item.priority !== undefined && indexed.item.priority > 0) {
-                Text(`重要度 ${indexed.item.priority}`)
-                  .fontSize(10)
-                  .fontColor(Color.White)
-                  .padding({ left: 6, right: 6, top: 1, bottom: 1 })
-                  .borderRadius(4)
-                  .backgroundColor(this.priorityColor(indexed.item.priority))
-              }
-            }
-          }
-
           if (todoTimeDescription(indexed.item, '截止时间') !== '') {
             Text(todoTimeDescription(indexed.item, '截止时间'))
               .fontSize(12)
-              .fontColor(!indexed.item.done && getEffectiveTime(indexed.item) <= Date.now() ?
+              .fontColor(this.isOverdue(indexed.item) ?
                 $r('app.color.red') : $r('app.color.normal_text'))
           }
 
@@ -707,6 +795,10 @@ struct TodoPage {
                 // 缩略图优先响应单击，避免触发卡片编辑。
                 .priorityGesture(
                   TapGesture().onAction(() => {
+                    if (this.selecting) {
+                      this.toggleSelection(indexed.index);
+                      return;
+                    }
                     const uris = (indexed.item.imagePaths ?? []).map((p: string): string => fileUri.getUriFromPath(p));
                     this.previewImages(uris, index);
                   })
@@ -715,34 +807,52 @@ struct TodoPage {
           }
           .width('100%')
         }
+
+        Row({ space: 8 }) {
+          Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+            if (indexed.item.type === TodoType.Assignment) {
+              Text('作业')
+                .margin({ right: 4 })
+                .fontSize(10)
+                .fontColor($r('app.color.transparent_text'))
+                .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+                .borderRadius(4)
+                .backgroundColor($r('app.color.list_item_count_background'))
+            }
+            if (indexed.item.priority !== undefined && indexed.item.priority > 0) {
+              Text(`重要度 ${indexed.item.priority}`)
+                .fontSize(10)
+                .fontColor(Color.White)
+                .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+                .borderRadius(4)
+                .backgroundColor(this.priorityColor(indexed.item.priority))
+            }
+          }
+          .layoutWeight(1)
+          this.statusButton(indexed, false, indexed.item.done)
+          if (indexed.item.type === TodoType.Assignment) {
+            this.statusButton(indexed, true, indexed.item.submitted)
+          }
+        }
+        .width('100%')
+        .margin({ top: 2 })
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
-
-      // 作业提交：右侧竖排状态标记，避免与主信息抢视线
-      if (indexed.item.type === TodoType.Assignment) {
-        Column() {
-          Text(indexed.item.submitted ? '已提交' : '未提交')
-            .fontSize(11)
-            .fontColor(indexed.item.submitted ?
-              presetColor[BackgroundImage.themeColor].accentColor : $r('app.color.transparent_text'))
-            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-            .borderRadius(6)
-            .border({
-              width: 1,
-              color: indexed.item.submitted ?
-                presetColor[BackgroundImage.themeColor].accentColor : $r('app.color.transparent_text')
-            })
-        }
-        .onClick(() => this.toggleSubmitted(indexed))
-      }
     }
+    .alignItems(VerticalAlign.Top)
     .width('100%')
     .padding({ left: 16, right: 14, top: 14, bottom: 14 })
     .borderRadius(16)
     .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : undefined)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
-    .onClick(() => this.openEditor(indexed))
+    .onClick(() => {
+      if (this.selecting) {
+        this.toggleSelection(indexed.index);
+      } else {
+        this.openEditor(indexed);
+      }
+    })
   }
 
   @Builder
@@ -1090,81 +1200,158 @@ struct TodoPage {
     }
   ];
 
+  @Builder
+  searchBar() {
+    Column({ space: 8 }) {
+      // 搜索框 + 筛选栏开关
+      Row({ space: 8 }) {
+        Search({ value: this.searchText, placeholder: '搜索内容、描述或课程' })
+          .margin(0)
+          .layoutWeight(1)
+          .onChange((input: string) => {
+            this.searchText = input;
+            if (this.searchDebounceTimer !== null) {
+              clearTimeout(this.searchDebounceTimer);
+            }
+            this.searchDebounceTimer = setTimeout(() => {
+              this.refresh();
+            }, 500);
+          })
+        Toggle({ type: ToggleType.Button, isOn: this.showFilter }) {
+          Image($r('app.media.filter'))
+            .width(22)
+            .height(22)
+        }
+        .width(40)
+        .height(40)
+        // .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
+        .onChange((isOn: boolean) => this.getUIContext().animateTo({ duration: 200 }, () => { this.showFilter = isOn; }))
+        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+          Image($r('app.media.checkmark_square_on_square'))
+            .width(22)
+            .height(22)
+        }
+        .width(40)
+        .height(40)
+        .accessibilityText('多选')
+        .enabled(this.todoList.length > 0)
+        .onClick(() => this.enterSelection())
+      }
+      .width('100%')
+
+      if (this.showFilter) {
+        Row({ space: 8 }) {
+          Select(this.typeSelectOptions())
+            .selected(this.filterType + 1)
+            .value(this.filterType === -1 ? '全部类型' :
+              (this.filterType === TodoType.Todo ? '待办' : '作业'))
+            .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+            .selectedOptionFontColor(presetColor[BackgroundImage.themeColor].accentColor)
+            .layoutWeight(1)
+            .onSelect((index: number) => {
+              this.filterType = index - 1;
+              this.refresh();
+            })
+          if (this.filterCourseNames.length > 0) {
+            Select(this.filterSelectOptions())
+              .selected(this.filterCourse === '' ? 0 : this.filterCourseNames.indexOf(this.filterCourse) + 1)
+              .value(this.filterCourse === '' ? '全部课程' : this.filterCourse)
+              .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+              .selectedOptionFontColor(presetColor[BackgroundImage.themeColor].accentColor)
+              .layoutWeight(1)
+              .onSelect((index: number) => {
+                this.filterCourse = index === 0 ? '' : this.filterCourseNames[index - 1];
+                this.refresh();
+              })
+          }
+        }
+        .width('100%')
+      }
+
+      Row({ space: 4 }) {
+        this.statusTab('全部', -1, this.matchedCount)
+        this.statusTab('未完成', 0, this.matchedCount - this.completedCount)
+        this.statusTab('已完成', 1, this.completedCount)
+      }
+      .width('100%')
+    }
+    .padding(8)
+    .borderRadius(28)
+    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : undefined)
+    .backgroundBlurStyle(BackgroundImage.blurLevel)
+    .width('100%')
+  }
+
+  @Builder
+  markMenu() {
+    Menu() {
+      MenuItem({ content: '标为已完成' })
+        .onClick(() => this.markSelected(false, true))
+      MenuItem({ content: '标为未完成' })
+        .onClick(() => this.markSelected(false, false))
+      if (this.selectedIndices.some((index: number): boolean =>
+        this.selectionSource[index]?.type === TodoType.Assignment)) {
+        MenuItem({ content: '作业标为已提交' })
+          .onClick(() => this.markSelected(true, true))
+        MenuItem({ content: '作业标为未提交' })
+          .onClick(() => this.markSelected(true, false))
+      }
+    }
+  }
+
+  @Builder
+  selectionBar() {
+    Column({ space: 8 }) {
+      Row() {
+        Button(this.selectedIndices.length === this.todoList.length ? '取消全选' : '全选',
+          { buttonStyle: ButtonStyleMode.TEXTUAL })
+          .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+          .fontSize(15)
+          .onClick(() => {
+            this.selectedIndices = this.selectedIndices.length === this.todoList.length ? [] :
+              this.todoList.map((entry: IndexedTodoItem): number => entry.index);
+          })
+        Text(`已选 ${this.selectedIndices.length} 项`)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .fontWeight(FontWeight.Medium)
+        Button('取消', { buttonStyle: ButtonStyleMode.TEXTUAL })
+          .fontColor($r('app.color.normal_text'))
+          .fontSize(15)
+          .onClick(() => this.exitSelection())
+      }
+      .width('100%')
+      Row({ space: 8 }) {
+        Button('标记')
+          .layoutWeight(1)
+          .height(36)
+          .backgroundColor(presetColor[BackgroundImage.themeColor].accentColor)
+          .enabled(this.selectedIndices.length > 0)
+          .bindMenu(this.markMenu())
+        Button('删除', { buttonStyle: ButtonStyleMode.NORMAL })
+          .layoutWeight(1)
+          .height(36)
+          .fontColor($r('app.color.red'))
+          .enabled(this.selectedIndices.length > 0)
+          .onClick(() => this.confirmBatchDelete())
+      }
+      .width('100%')
+    }
+    .padding(8)
+    .borderRadius(28)
+    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : undefined)
+    .backgroundBlurStyle(BackgroundImage.blurLevel)
+    .width('100%')
+  }
+
   build() {
     NavDestination() {
       Column() {
-        Column({ space: 8 }) {
-          // 搜索框 + 筛选栏开关
-          Row({ space: 8 }) {
-            Search({ placeholder: '搜索内容、描述或课程' })
-              .margin(0)
-              .layoutWeight(1)
-              .onChange((input: string) => {
-                this.searchText = input;
-                if (this.searchDebounceTimer !== null) {
-                  clearTimeout(this.searchDebounceTimer);
-                }
-                this.searchDebounceTimer = setTimeout(() => {
-                  this.refresh();
-                }, 500);
-              })
-            Toggle({ type: ToggleType.Button, isOn: this.showFilter }) {
-              Image($r('app.media.filter'))
-                .width(22)
-                .height(22)
-            }
-            .width(40)
-            .height(40)
-            // .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
-            .onChange((isOn: boolean) => this.getUIContext().animateTo({ duration: 200 }, () => { this.showFilter = isOn; }))
-          }
-          .width('100%')
-
-          if (this.showFilter) {
-            Row({ space: 8 }) {
-              Select(this.typeSelectOptions())
-                .selected(this.filterType + 1)
-                .value(this.filterType === -1 ? '全部类型' :
-                  (this.filterType === TodoType.Todo ? '待办' : '作业'))
-                .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
-                .selectedOptionFontColor(presetColor[BackgroundImage.themeColor].accentColor)
-                .layoutWeight(1)
-                .onSelect((index: number) => {
-                  this.filterType = index - 1;
-                  this.refresh();
-                })
-              if (this.filterCourseNames.length > 0) {
-                Select(this.filterSelectOptions())
-                  .selected(this.filterCourse === '' ? 0 : this.filterCourseNames.indexOf(this.filterCourse) + 1)
-                  .value(this.filterCourse === '' ? '全部课程' : this.filterCourse)
-                  .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
-                  .selectedOptionFontColor(presetColor[BackgroundImage.themeColor].accentColor)
-                  .layoutWeight(1)
-                  .onSelect((index: number) => {
-                    this.filterCourse = index === 0 ? '' : this.filterCourseNames[index - 1];
-                    this.refresh();
-                  })
-              }
-              Select(this.statusSelectOptions())
-                .selected(this.filterStatus + 1)
-                .value(this.filterStatus === -1 ? '全部状态' :
-                  (this.filterStatus === 0 ? '未完成' : '已完成'))
-                .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
-                .selectedOptionFontColor(presetColor[BackgroundImage.themeColor].accentColor)
-                .layoutWeight(1)
-                .onSelect((index: number) => {
-                  this.filterStatus = index - 1;
-                  this.refresh();
-                })
-            }
-            .width('100%')
-          }
+        if (this.selecting) {
+          this.selectionBar()
+        } else {
+          this.searchBar()
         }
-        .padding(8)
-        .borderRadius(28)
-        .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : undefined)
-        .backgroundBlurStyle(BackgroundImage.blurLevel)
-        .width('100%')
 
         if (this.todoList.length === 0) {
           Column() {
@@ -1236,7 +1423,14 @@ struct TodoPage {
       backgroundColor: BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : undefined
     })
     .backButtonIcon($r('app.media.close'))
-    .menus(this.menuItems)
+    .menus(this.selecting ? [] : this.menuItems)
+    .onBackPressed(() => {
+      if (!this.selecting) {
+        return false;
+      }
+      this.exitSelection();
+      return true;
+    })
     .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;

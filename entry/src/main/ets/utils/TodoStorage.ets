@@ -199,6 +199,22 @@ export function updateItem(index: number, item: TodoItem): void {
   flushTodo();
 }
 
+/** 批量删除使用同一份原始下标，保留其他条目的顺序，只写盘一次。 */
+export function removeItems(indices: number[]): void {
+  const selected = new Set<number>(indices);
+  const data = loadTodo();
+  const remaining = data.filter((item: TodoItem, index: number): boolean => {
+    if (!selected.has(index)) {
+      return true;
+    }
+    item.imagePaths?.forEach((path: string): void => deleteImage(path));
+    return false;
+  });
+  if (remaining.length !== data.length) {
+    setItems(remaining);
+  }
+}
+
 /** 按数组下标删除一条待办/作业；下标越界时静默忽略。删除后其余条目下标前移，同时清理其附图 */
 export function removeItem(index: number): void {
   const data = loadTodo();
