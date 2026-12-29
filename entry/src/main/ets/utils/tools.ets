@@ -271,26 +271,6 @@ export function formatBytes(bytes: number, decimals: number = 2, useBinary: bool
 }
 
 /**
- * 从课表页面分离课程编号和学分
- * @param inputStr 输入字符串，格式如 "CS1000.H1 [3]"
- * @returns 受限于要求，返回一个大小为2的字符串数组，下标0为编号，1为学分；提取失败时，[0]为原字符串，[1]为'0'
- */
-export function extractCredits(inputStr: string): string[] {
-  const regex = /(.*?)\s*\[(\d+\.?\d*)\]/;
-  const matchResult = inputStr.match(regex);
-
-  if (matchResult && matchResult.length >= 3) {
-    const numValue = Number(matchResult[2]);
-    // 额外验证：确保转换后的数字是有效的（避免空字符串/非数字）
-    if (!isNaN(numValue)) {
-      return [matchResult[1], matchResult[2]];
-    }
-  }
-	return [inputStr, '0'];
-}
-
-
-/**
  * 解析 WebView runJavaScript 返回的 JSON 文本。
  * 部分系统版本会把结果再序列化一次，因此最多解析两层。
  * @param result runJavaScript 回调的原始结果

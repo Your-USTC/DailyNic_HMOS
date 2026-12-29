@@ -4,13 +4,22 @@ import ScheduleManager from '../utils/Classes/ScheduleManager';
 import PasswordDialog from '../view/PasswordDialog';
 import accountInfoProvider from '../utils/Encryption';
 import BackgroundImage, { presetColor } from '../utils/BgImageManager';
-import { fillInformationJS, truncateString } from '../utils/tools';
+import { fillInformationJS, parseJsJson, truncateString } from '../utils/tools';
 import {
-  examInfoQueryJS, getSemesterNameJS, startTimeQueryJS, timeTableQueryJS
+  courseTableImportJS, courseTableImportResultJS, examInfoQueryJS
 } from '../utils/sync/extractors';
-import UnifiedPreferences, { PASSWORD_KEY, REMIND_KEY, UID_KEY}  from '../utils/UnifyPreference';
+import { parsePrintData } from '../utils/sync/parsers/ScheduleParser';
+import UnifiedPreferences, { PASSWORD_KEY, REMIND_KEY, UID_KEY }  from '../utils/UnifyPreference';
 import { classAttribute, COVER_MODE, semesterAttribute } from '../constants/ScheduleSources';
 import { ExceptionPrompt, MarginType } from '@kit.ArkUI';
+
+interface CourseTableImportResult {
+  ok: boolean;
+  error: string;
+  semesterName: string;
+  startTime: number;
+  printData: string;
+}
 
 @Builder
 export function GetBuilder(name: string, param?: string[]) {
@@ -21,17 +30,6 @@ export function GetBuilder(name: string, param?: string[]) {
 }
 
 const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
-async function pollUntilLoad(callback: () => Promise<string>, intervalMs: number = 1000, maxAttempts: number = 30): Promise<string> {
-  let result: string = 'null';
-  while (result === 'null' && maxAttempts > 0) {
-    result = await callback();
-    maxAttempts--;
-    if (result === 'null' && maxAttempts > 0) {
-      await delay(intervalMs);
-    }
-  }
-  return result;
-}
 
 @Entry
 @Component
@@ -43,7 +41,7 @@ struct Webview {
   isTimetablePage: boolean = false;
   isExamInfoPage: boolean = false;
   allowGet: boolean = false;
-  timetable: string = '[[[]]]';
+  importPrintData: string = '';
   startTime: number = 0;
   webAutoDarkMode: boolean = UnifiedPreferences.getBoolSync('webAutoDarkMode', true);
   @State loadingProgress: number = 0;
@@ -64,6 +62,39 @@ struct Webview {
   pathStack: NavPathStack = new NavPathStack();
   @State loadError: string = '';
   @State showGetHint: boolean = true;
+
+  private isTimetableUrl(url: string): boolean {
+    return url.startsWith('https://jw.ustc.edu.cn/for-std/course-table') ||
+      url.startsWith('https://jw.ustc.edu.cn/m/for-std/course-table');
+  }
+
+  /** 在页面内异步拉取 print-data，并轮询结果 */
+  private async loadCourseTable(): Promise<CourseTableImportResult | null> {
+    try {
+      await this.webviewController.runJavaScript(courseTableImportJS);
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const raw = await this.webviewController.runJavaScript(courseTableImportResultJS);
+        const parsed = parseJsJson<CourseTableImportResult>(raw);
+        if (parsed !== null) {
+          return parsed;
+        }
+        await delay(250);
+      }
+    } catch (error) {
+      return null;
+    }
+    return null;
+  }
+
+  private currentImportCourses(): classAttribute[] | null {
+    try {
+      return parsePrintData(this.importPrintData);
+    } catch (error) {
+      this.getUIContext().getPromptAction().showToast({ message: (error as Error).message, duration: 2000 });
+      return null;
+    }
+  }
+
   build() {
     NavDestination() {
       Stack({ alignContent: Alignment.TopStart }) {
@@ -92,9 +123,10 @@ struct Webview {
           })
           .onPageBegin(() => {
             this.loadError = '';
-            this.isTimetablePage = this.webviewController.getUrl().startsWith('https://jw.ustc.edu.cn/for-std/course-table');
-            this.isExamInfoPage = this.webviewController.getUrl().startsWith('https://jw.ustc.edu.cn/for-std/exam-arrange');
-            if ( /*!this.isTimetablePage &&*/ this.webviewController.getUrl().startsWith('https://jw.ustc.edu.cn/home')) {
+            const currentUrl = this.webviewController.getUrl();
+            this.isTimetablePage = this.isTimetableUrl(currentUrl);
+            this.isExamInfoPage = currentUrl.startsWith('https://jw.ustc.edu.cn/for-std/exam-arrange');
+            if ( /*!this.isTimetablePage &&*/ currentUrl.startsWith('https://jw.ustc.edu.cn/home')) {
               this.webviewController.loadUrl(this.url);
               console.info(`${this.url}|xxx`);
             }
@@ -113,14 +145,11 @@ struct Webview {
             }
 
             if (this.isTimetablePage) {
-              pollUntilLoad(() => this.webviewController.runJavaScript(timeTableQueryJS))
-                .then((result: string) => {
-                  if (result !== 'null') {
-                    this.allowGet = true;
-                    this.timetable = result;
-                    return;
-                  }
-                });
+              this.loadCourseTable().then((result: CourseTableImportResult | null) => {
+                if (result !== null && result.ok) {
+                  this.allowGet = true;
+                }
+              });
             }
 
             if (this.isExamInfoPage) {
@@ -279,26 +308,26 @@ struct Webview {
         if (!this.allowGet) {
           this.getUIContext().getPromptAction().showToast({ message: $r('app.string.do_not_worry'), duration: 1500 });
         } else if (this.isTimetablePage) {
-          // 异步执行回调，所以要嵌套执行
-          this.webviewController.runJavaScript(startTimeQueryJS, (error, result) => { // 此处返回值没有双引号
-            if (error) { /* 理论上这里不会出什么错误 */
+          this.loadCourseTable().then((result: CourseTableImportResult | null) => {
+            if (result === null) {
+              this.getUIContext().getPromptAction().showToast({ message: '获取课表超时，请稍后重试', duration: 2000 });
               return;
             }
-            this.startTime = Number(result);
-            this.webviewController.runJavaScript(getSemesterNameJS, (error, result) => {
-              if (error) {
-                this.semesterName = '自定义名称';
-                return;
-              }
-              this.semesterName = result.replace(/^["']|["']$/g, '').replace(/\\/g, '');
-              this.webviewController.runJavaScript(timeTableQueryJS, (error, result) => {
-                if (!error && result)
-                  this.timetable = result.replace(/^["']|["']$/g, '').replace(/\\/g, '');
-                else
-                  this.timetable = '[[[]]]';
-                this.showSelectTerm = true;
-              });
-            });
+            if (!result.ok) {
+              this.getUIContext().getPromptAction().showToast(
+                { message: result.error !== '' ? result.error : '获取课表失败', duration: 2000 });
+              return;
+            }
+            try {
+              parsePrintData(result.printData);
+            } catch (error) {
+              this.getUIContext().getPromptAction().showToast({ message: (error as Error).message, duration: 2000 });
+              return;
+            }
+            this.importPrintData = result.printData;
+            this.startTime = result.startTime;
+            this.semesterName = result.semesterName;
+            this.showSelectTerm = true;
           });
         } else if (this.isExamInfoPage) {
           this.webviewController.runJavaScript(examInfoQueryJS, (error, result) => {
@@ -366,7 +395,12 @@ struct Webview {
           .height(50)
           .width('100%')
           .onClick(() => {
-            ScheduleManager.newSemester(this.semesterName, '从教务系统导入', this.startTime, Date.now(), undefined, ScheduleManager.parseOnlineSchedule(JSON.parse(this.timetable) as classAttribute[][][], true));
+            const courses = this.currentImportCourses();
+            if (courses === null) {
+              return;
+            }
+            ScheduleManager.newSemester(this.semesterName, '从教务系统导入', this.startTime, Date.now(), undefined,
+              ScheduleManager.fillImportedCourses(courses));
             this.semesters = ScheduleManager.semesters;
             this.selectIndex = this.semesters.length - 1;
             this.getUIContext().getPromptAction().showToast({ message: $r('app.string.have_saved', truncateString(this.semesterName, 10)) })
@@ -411,7 +445,11 @@ struct Webview {
           .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
           .width('25%')
           .onClick(() => {
-            ScheduleManager.coverExistSemester(this.selectIndex, ScheduleManager.parseOnlineSchedule(JSON.parse(this.timetable) as classAttribute[][][]), COVER_MODE.APPEND, true);
+            const courses = this.currentImportCourses();
+            if (courses === null) {
+              return;
+            }
+            ScheduleManager.coverExistSemester(this.selectIndex, courses, COVER_MODE.APPEND, true);
             this.getUIContext().getPromptAction().showToast({ message: $r('app.string.have_appended', truncateString(this.semesters[this.selectIndex].name, 10)) });
           })
 
@@ -420,7 +458,11 @@ struct Webview {
           .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
           .width('25%')
           .onClick(() => {
-            ScheduleManager.coverExistSemester(this.selectIndex, ScheduleManager.parseOnlineSchedule(JSON.parse(this.timetable) as classAttribute[][][]), COVER_MODE.COVER, true);
+            const courses = this.currentImportCourses();
+            if (courses === null) {
+              return;
+            }
+            ScheduleManager.coverExistSemester(this.selectIndex, courses, COVER_MODE.COVER, true);
             this.getUIContext().getPromptAction().showToast({ message: $r('app.string.have_covered', truncateString(this.semesters[this.selectIndex].name, 10)) });
           })
 
@@ -429,7 +471,11 @@ struct Webview {
           .backgroundColor(presetColor[BackgroundImage.themeColor].accentColor)
           .width('50%')
           .onClick(() => {
-            ScheduleManager.coverExistSemester(this.selectIndex, ScheduleManager.parseOnlineSchedule(JSON.parse(this.timetable) as classAttribute[][][]), COVER_MODE.COVER_DUPLICATE, true);
+            const courses = this.currentImportCourses();
+            if (courses === null) {
+              return;
+            }
+            ScheduleManager.coverExistSemester(this.selectIndex, courses, COVER_MODE.COVER_DUPLICATE, true);
             this.getUIContext().getPromptAction().showToast({ message: $r('app.string.have_covered', truncateString(this.semesters[this.selectIndex].name, 10)) });
           })
       }

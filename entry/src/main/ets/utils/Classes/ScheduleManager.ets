@@ -2,7 +2,7 @@
 
 import * as ScheduleStorage from '../ScheduleStorage';
 import { classAttribute, COVER_MODE, semesterAttribute } from '../../constants/ScheduleSources';
-import { colorSet, colorSetLen, extractCredits, getRandomInt } from '../tools';
+import { colorSet, colorSetLen, getRandomInt } from '../tools';
 
 function areNumberArraysEqual(a: number[], b: number[]): boolean {
   if (a.length !== b.length) return false;
@@ -196,29 +196,7 @@ class ScheduleManager {
       const originSchedule: classAttribute[] = ScheduleStorage.getCourses(this.semesters[id].createTime);
 
       if (fillAll) {
-        const nameToColor: Map<string, string> = new Map<string, string>();
-        const nameToPriority: Map<string, number> = new Map<string, number>();
-        let randomColor: number = getRandomInt(0, colorSetLen - 1);
-        for (const originClass of originSchedule) {
-          if (!nameToColor.has(originClass.name)) {
-            nameToColor.set(originClass.name, originClass.color);
-            nameToPriority.set(originClass.name, originClass.priority);
-          }
-        }
-        for (const newClass of newSchedule) {
-          if (nameToPriority.has(newClass.name)) {
-            newClass.priority = nameToPriority.get(newClass.name)!;
-          } else {
-            newClass.priority = 5;
-          }
-          if (nameToColor.has(newClass.name)) {
-            newClass.color = nameToColor.get(newClass.name)!;
-          } else {
-            newClass.color = colorSet[randomColor];
-            nameToColor.set(newClass.name, colorSet[randomColor]);
-            randomColor = (randomColor + 1) % colorSetLen;
-          }
-        }
+        this.fillColorsAndPriorities(newSchedule, originSchedule);
       }
 
       if (insertMode === COVER_MODE.APPEND) {
@@ -426,53 +404,40 @@ class ScheduleManager {
 
 
   /**
-   * 解析在线课程表数据，将多层嵌套的课程数据扁平化
-   * @param originData 原始的三层嵌套课程数据结构 [][][]
-   * @param fillAll 是否补充颜色和优先级属性
-   * @returns 扁平化后的课程属性数组，已处理在线课表缺失或待处理的课程ID、学分、优先级、颜色等信息
+   * 为在线导入的课程补齐颜色与优先级（新建学期前调用）
+   * 与覆盖/追加时的 fillAll 使用同一规则：同名课程同色，优先沿用已有学期的颜色与优先级
+   * @param courses 从教务解析出的课程列表
+   * @returns 补齐后的课程列表
    */
-  parseOnlineSchedule(originData: classAttribute[][][], fillAll: boolean = false): classAttribute[] {
-    const parsedData: classAttribute[] = [];
-    if (fillAll) {
-      const nameToColor: Map<string, number> = new Map<string, number>();
-      let randomColor: number = getRandomInt(0, colorSetLen - 1);
-      originData.forEach(layer1 => {
-        layer1?.forEach(layer2 => {
-          layer2?.forEach(layer3 => {
-            if (layer3) {
-              let sep: string[] = extractCredits(layer3.id);
-              layer3.dayOfWeek = (layer3.dayOfWeek + 1) % 7;
-              layer3.id = sep[0];
-              layer3.credits = sep[1];
-              layer3.priority = 5;
-              if (nameToColor.has(layer3.name))
-                layer3.color = colorSet[nameToColor.get(layer3.name)!];
-              else {
-                layer3.color = colorSet[randomColor];
-                nameToColor.set(layer3.name, randomColor);
-                randomColor = (randomColor + 1) % colorSetLen;
-              }
-              parsedData.push(layer3);
-            }
-          });
-        });
-      });
-    } else {
-      originData.forEach(layer1 => {
-        layer1?.forEach(layer2 => {
-          layer2?.forEach(layer3 => {
-            if (layer3) {
-              let sep: string[] = extractCredits(layer3.id);
-              layer3.dayOfWeek = (layer3.dayOfWeek + 1) % 7;
-              layer3.id = sep[0];
-              layer3.credits = sep[1];
-              parsedData.push(layer3);
-            }
-          });
-        });
-      });
+  fillImportedCourses(courses: classAttribute[]): classAttribute[] {
+    this.fillColorsAndPriorities(courses, []);
+    return courses;
+  }
+
+  private fillColorsAndPriorities(schedule: classAttribute[], originSchedule: classAttribute[]): void {
+    const nameToColor: Map<string, string> = new Map<string, string>();
+    const nameToPriority: Map<string, number> = new Map<string, number>();
+    let randomColor: number = getRandomInt(0, colorSetLen - 1);
+    for (const originClass of originSchedule) {
+      if (!nameToColor.has(originClass.name)) {
+        nameToColor.set(originClass.name, originClass.color);
+        nameToPriority.set(originClass.name, originClass.priority);
+      }
     }
-    return parsedData;
+    for (const newClass of schedule) {
+      if (nameToPriority.has(newClass.name)) {
+        newClass.priority = nameToPriority.get(newClass.name)!;
+      } else {
+        newClass.priority = 5;
+      }
+      if (nameToColor.has(newClass.name)) {
+        newClass.color = nameToColor.get(newClass.name)!;
+      } else {
+        newClass.color = colorSet[randomColor];
+        nameToColor.set(newClass.name, colorSet[randomColor]);
+        randomColor = (randomColor + 1) % colorSetLen;
+      }
+    }
   }
 
   toppingSemester(target: number): string | undefined {
