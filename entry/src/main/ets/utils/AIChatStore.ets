@@ -7,6 +7,20 @@ export interface ChatTurn {
   answer: string;
 }
 
+export interface SavedTurn extends ChatTurn {
+  seq: number;
+}
+
+export interface ChatBranch {
+  id: string;
+  turns: SavedTurn[];
+}
+
+interface AppendedTurn {
+  id: string;
+  turn: SavedTurn;
+}
+
 export interface ChatSummary {
   id: string;
   title: string;
@@ -57,11 +71,12 @@ class AIChatStore {
     }
   }
 
-  async append(id: string, turn: ChatTurn): Promise<string> {
+  async append(id: string, turn: ChatTurn): Promise<AppendedTurn> {
     const chat = id || util.generateRandomUUID();
+    let seq = 0;
     await this.write(async (tx: relationalStore.Transaction) => {
       const created = Date.now();
-      const seq = await tx.insert('turns', {
+      seq = await tx.insert('turns', {
         chat: chat, question: turn.question, answer: turn.answer, created: created
       });
       if (!id) {
@@ -76,7 +91,7 @@ class AIChatStore {
       }
     });
     hostContext().eventHub.emit(CHAT_CHANGED, '');
-    return chat;
+    return { id: chat, turn: { seq: seq, question: turn.question, answer: turn.answer } };
   }
 
   async list(): Promise<ChatSummary[]> {
@@ -94,18 +109,59 @@ class AIChatStore {
     }
   }
 
-  async load(id: string): Promise<ChatTurn[]> {
-    const db = await this.database();
-    const rows = await db.querySql('SELECT question, answer FROM turns WHERE chat = ? ORDER BY seq', [id]);
-    const result: ChatTurn[] = [];
+  private async readTurns(db: relationalStore.RdbStore | relationalStore.Transaction, id: string): Promise<SavedTurn[]> {
+    const rows = await db.querySql('SELECT seq, question, answer FROM turns WHERE chat = ? ORDER BY seq', [id]);
+    const result: SavedTurn[] = [];
     try {
       while (rows.goToNextRow()) {
-        result.push({ question: rows.getString(0), answer: rows.getString(1) });
+        result.push({ seq: rows.getLong(0), question: rows.getString(1), answer: rows.getString(2) });
       }
       return result;
     } finally {
       rows.close();
     }
+  }
+
+  async load(id: string): Promise<SavedTurn[]> {
+    return this.readTurns(await this.database(), id);
+  }
+
+  async branch(id: string, seq: number): Promise<ChatBranch> {
+    const branch: ChatBranch = { id: 'branch-' + util.generateRandomUUID(), turns: [] };
+    await this.write(async (tx: relationalStore.Transaction) => {
+      await tx.execute(`INSERT INTO turns (chat, question, answer, created)
+        SELECT ?, question, answer, created FROM turns WHERE chat = ? AND seq <= ?
+        AND EXISTS (SELECT 1 FROM turns WHERE chat = ? AND seq = ?) ORDER BY seq`,
+        [branch.id, id, seq, id, seq]);
+      branch.turns = await this.readTurns(tx, branch.id);
+      const count = branch.turns.length;
+      if (!count) throw new Error('该轮对话已不存在');
+      await tx.execute(`INSERT INTO chats (id, title, updatedAt, count, lastSeq)
+        VALUES (?, '分支 · ' || substr(?, 1, 80), ?, ?, ?)`,
+        [branch.id, branch.turns[0].question, Date.now(), count, branch.turns[count - 1].seq]);
+    });
+    hostContext().eventHub.emit(CHAT_CHANGED, '');
+    return branch;
+  }
+
+  async removeTurn(id: string, seq: number): Promise<void> {
+    let empty = false;
+    await this.write(async (tx: relationalStore.Transaction) => {
+      const removed = await tx.delete(new relationalStore.RdbPredicates('turns')
+        .equalTo('chat', id).equalTo('seq', seq));
+      if (removed !== 1) throw new Error('该轮对话已不存在');
+      const changed = await tx.execute(`UPDATE chats SET count = count - 1,
+        lastSeq = (SELECT MAX(seq) FROM turns WHERE chat = ?),
+        updatedAt = ?,
+        title = CASE WHEN id LIKE 'branch-%' THEN '分支 · ' ELSE '' END ||
+          (SELECT substr(question, 1, 80) FROM turns WHERE chat = ? ORDER BY seq LIMIT 1)
+        WHERE id = ? AND count > 1`, [id, Date.now(), id, id]);
+      if (changed !== 1) {
+        empty = true;
+        await tx.delete(new relationalStore.RdbPredicates('chats').equalTo('id', id));
+      }
+    });
+    hostContext().eventHub.emit(CHAT_CHANGED, empty ? id : '');
   }
 
   async remove(id: string): Promise<void> {

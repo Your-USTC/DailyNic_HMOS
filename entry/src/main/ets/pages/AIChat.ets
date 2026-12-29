@@ -1,8 +1,9 @@
 import { formulaIcons } from '../utils/FormulaIcons';
 import { webview } from '@kit.ArkWeb';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { FrameCallback } from '@kit.ArkUI';
 import { hostContext } from '../constants/BasicConstants';
-import { aiChatStore, CHAT_CHANGED, ChatTurn } from '../utils/AIChatStore';
+import { aiChatStore, CHAT_CHANGED, ChatTurn, SavedTurn } from '../utils/AIChatStore';
 import {
   FORMAT_SECTION, FORMULA_SECTIONS, formulaAt, FormulaKey, FormulaRange, FormulaSection, insertFormula, shiftFields
 } from '../utils/ChatFormula';
@@ -44,6 +45,18 @@ class SelectionFrame extends FrameCallback {
   }
 }
 
+class ChatActions {
+  private handle: (action: string, seq: number) => void;
+
+  constructor(handle: (action: string, seq: number) => void) {
+    this.handle = handle;
+  }
+
+  perform(action: string, seq: number): void {
+    this.handle(action, seq);
+  }
+}
+
 @Component
 struct AIChat {
   @State private draft: string = '';
@@ -60,17 +73,78 @@ struct AIChat {
   @State private selectionStart: number = 0;
   @State private selectionEnd: number = 0;
   chatId: string = '';
-  @State private messages: ChatTurn[] = [];
+  @State private messages: SavedTurn[] = [];
   @State private loading: boolean = false;
   @State private loadFailed: boolean = false;
   @State private saving: boolean = false;
   private controller: webview.WebviewController = new webview.WebviewController();
   private ready: boolean = false;
   @State private renderFailed: boolean = false;
+  private actions: ChatActions = new ChatActions((action: string, seq: number) => {
+    if (this.saving || this.loading || this.formulaMode || !this.ready) return;
+    const turn = this.messages.find((item: SavedTurn) => item.seq === seq);
+    if (!turn) return;
+    const id = this.chatId;
+    if (action === 'copyQuestion' || action === 'copyAnswer') {
+      this.copyText(action === 'copyQuestion' ? turn.question : turn.answer);
+    } else if (action === 'branch') {
+      this.createBranch(id, seq);
+    } else if (action === 'delete') {
+      this.getUIContext().showAlertDialog({
+        title: '删除这轮对话？',
+        message: '此问题和对应的回答将从当前对话中删除，无法恢复。其他轮次和已有分支不受影响。',
+        primaryButton: { value: '取消', action: () => {} },
+        secondaryButton: {
+          value: '删除', fontColor: $r('app.color.red'),
+          action: () => this.deleteTurn(id, seq)
+        }
+      });
+    }
+  });
+
+  private async copyText(text: string): Promise<void> {
+    try {
+      await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text));
+      this.getUIContext().getPromptAction().showToast({ message: '已复制' });
+    } catch {
+      this.getUIContext().getPromptAction().showToast({ message: '复制失败，请重试' });
+    }
+  }
+
+  private async createBranch(id: string, seq: number): Promise<void> {
+    this.saving = true;
+    try {
+      const branch = await aiChatStore.branch(id, seq);
+      if (id !== this.chatId) return;
+      this.chatId = branch.id;
+      this.messages = branch.turns;
+      this.render(this.messages, true);
+      this.getUIContext().getPromptAction().showToast({ message: '已切换到新分支，原对话保留在历史记录中' });
+    } catch {
+      this.getUIContext().getPromptAction().showToast({ message: '创建分支失败，请重试' });
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  private async deleteTurn(id: string, seq: number): Promise<void> {
+    if (id !== this.chatId || this.saving) return;
+    this.saving = true;
+    try {
+      await aiChatStore.removeTurn(id, seq);
+      if (id !== this.chatId) return;
+      this.messages = this.messages.filter((item: SavedTurn) => item.seq !== seq);
+      this.controller.runJavaScript(`window.removeTurn(${seq})`).catch(() => this.renderFailed = true);
+    } catch {
+      this.getUIContext().getPromptAction().showToast({ message: '删除失败，请重试' });
+    } finally {
+      this.saving = false;
+    }
+  }
 
   private onChanged = (deletedId: string): void => {
     if (deletedId && deletedId === this.chatId) {
-      this.newChat();
+      this.newChat(false);
     }
   };
 
@@ -87,13 +161,13 @@ struct AIChat {
     hostContext().eventHub.off(CHAT_CHANGED, this.onChanged);
   }
 
-  private newChat(): void {
+  private newChat(clearDraft: boolean = true): void {
     this.chatId = '';
     this.loading = false;
     this.loadFailed = false;
     this.messages = [];
     this.render([], true);
-    this.clearInput();
+    if (clearDraft) this.clearInput();
   }
 
   private async restore(): Promise<void> {
@@ -220,11 +294,11 @@ struct AIChat {
     const id = this.chatId;
     this.saving = true;
     try {
-      const savedId = await aiChatStore.append(id, turn);
+      const saved = await aiChatStore.append(id, turn);
       if (id !== this.chatId) return;
-      this.chatId = savedId;
-      this.messages.push(turn);
-      this.render([turn], false);
+      this.chatId = saved.id;
+      this.messages.push(saved.turn);
+      this.render([saved.turn], false);
       this.clearInput();
     } catch {
       if (!this.draft) this.draft = question;
@@ -381,6 +455,9 @@ struct AIChat {
           Web({ src: $rawfile('chat/index.html'), controller: this.controller })
             .width('100%').height('100%')
             .javaScriptAccess(true)
+            .javaScriptProxy({
+              object: this.actions, name: 'chatActions', methodList: ['perform'], controller: this.controller
+            })
             .darkMode(WebDarkMode.Auto)
             .backgroundColor($r('app.color.normal_background'))
             .visibility(this.messages.length > 0 || this.formulaMode ? Visibility.Visible : Visibility.Hidden)

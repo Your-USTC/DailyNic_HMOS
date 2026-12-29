@@ -27,12 +27,41 @@ article {
   border-radius: 4px 18px 18px;
 }
 .user {
-  margin: 24px 0 12px auto;
+  margin: 0 0 0 auto;
   width: fit-content;
   max-width: 88%;
   background: #2459ca;
   color: white;
   border-radius: 18px 18px 4px;
+}
+main > div + div { margin-top: 18px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; }
+button {
+  background: transparent;
+  color: var(--accent);
+  border: 0;
+  border-radius: 10px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+button svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+button:active { background: #8882; }
+.copyQuestion { margin-left: auto; }
+.delete { margin-left: auto; color: #b82934; }
+@media (prefers-color-scheme: dark) {
+  .delete { color: #ff969e; }
 }
 .assistant::before {
   content: 'AI 助手';

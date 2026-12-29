@@ -61,11 +61,6 @@ export struct AIChatHistory {
   build() {
     List({ space: 10 }) {
       ListItem() {
-        Button('新建对话').width('100%').height(48).borderRadius(16)
-          .backgroundColor('#2459CA').fontColor(Color.White)
-          .onClick(() => this.openChat(''))
-      }
-      ListItem() {
         Text('对话历史').fontSize(16).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.normal_text')).margin({ top: 12, left: 4 })
       }

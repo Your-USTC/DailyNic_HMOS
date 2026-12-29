@@ -13,6 +13,20 @@
   <script defer src="chat.js"></script>
 </head>
 <body>
+  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0" style="position:absolute">
+    <!-- Inline the base/media clipboard_type and branch paths so they inherit the button color. -->
+    <symbol id="icon-copy" viewBox="0 0 24 24">
+      <rect width="8" height="4" x="8" y="2" rx="1" ry="1"/>
+      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M9 12v-1h6v1M11 17h2M12 11v6"/>
+    </symbol>
+    <symbol id="icon-branch" viewBox="0 0 24 24">
+      <path d="M6 3v12M15 6a9 9 0 0 0-9 9M18 15v6M21 18h-6"/>
+      <circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>
+    </symbol>
+    <symbol id="icon-delete" viewBox="0 0 24 24">
+      <path d="M3 6h18M9 6V3h6v3M5 6l1 14q0 1 1 1h10q1 0 1-1l1-14M10 10v7M14 10v7"/>
+    </symbol>
+  </svg>
   <main role="log" aria-label="对话记录"></main>
   <aside hidden>
     <header>输入预览</header>

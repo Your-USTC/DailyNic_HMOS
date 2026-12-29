@@ -54,10 +54,33 @@ window.previewDraft = text => {
   });
 };
 
+function actionButton(label, action, seq) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  const icon = action.startsWith('copy') ? 'copy' : action;
+  button.innerHTML = `<svg aria-hidden="true"><use href="#icon-${icon}"/></svg>`;
+  button.className = action;
+  button.addEventListener('click', () => window.chatActions.perform(action, seq));
+  return button;
+}
+
+window.removeTurn = seq => document.getElementById('turn-' + seq)?.remove();
+
 window.renderChat = (turns, reset) => {
   if (reset) log.replaceChildren();
   for (const turn of turns) {
-    log.append(bubble('user', turn.question), bubble('assistant', turn.answer));
+    const pair = document.createElement('div');
+    pair.id = 'turn-' + turn.seq;
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    actions.append(actionButton('复制回答', 'copyAnswer', turn.seq),
+      actionButton('创建新分支', 'branch', turn.seq),
+      actionButton('删除本轮', 'delete', turn.seq));
+    pair.append(bubble('user', turn.question), actionButton('复制问题', 'copyQuestion', turn.seq),
+      bubble('assistant', turn.answer), actions);
+    log.append(pair);
   }
   requestAnimationFrame(() => {
     if (preview.hidden) window.scrollTo(0, document.documentElement.scrollHeight);
