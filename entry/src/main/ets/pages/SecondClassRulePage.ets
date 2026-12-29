@@ -414,42 +414,14 @@ struct SecondClassRulePage {
     this.msgDialogController.open();
   }
 
-  /** 复制当前编辑中的规则：按值克隆子句后生成新规则并关闭弹窗，与课表/考试的复制按钮行为一致 */
+  /** 复制当前编辑框内的条件：按 this.blocks 生成子句后新建规则并关闭弹窗，原规则不受影响 */
   private copyEditing(): void {
-    let source: SecondClassRule | null = null;
-    for (let i = 0; i < this.rules.length; i++) {
-      if (this.rules[i].id === this.editingId) {
-        source = this.rules[i];
-        break;
-      }
-    }
-    if (source === null) {
+    const clause = this.buildClause();
+    if (clause === null) {
       return;
     }
-    const rule = source;
-    const clause = this.clauseOf(rule);
-    const copy: SecondClassClause = {};
-    if (clause.keywords !== undefined) {
-      copy.keywords = clause.keywords.slice();
-    }
-    if (clause.moduleKeys !== undefined) {
-      copy.moduleKeys = clause.moduleKeys.slice();
-    }
-    if (clause.withinDays !== undefined) {
-      copy.withinDays = clause.withinDays;
-    }
-    if (clause.statuses !== undefined) {
-      copy.statuses = clause.statuses.slice();
-    }
-    if (clause.weekWindows !== undefined) {
-      const windows: SecondClassWeekWindow[] = [];
-      for (let i = 0; i < clause.weekWindows.length; i++) {
-        const window = clause.weekWindows[i];
-        windows.push({ weekday: window.weekday, start: window.start, end: window.end });
-      }
-      copy.weekWindows = windows;
-    }
-    this.persist(this.rules.concat([SecondClassReminder.createRule(`${rule.name}_副本`, copy)]));
+    const name = `${this.buildRuleName(clause)}_副本`;
+    this.persist(this.rules.concat([SecondClassReminder.createRule(name, clause)]));
     this.showEditor = false;
   }
 
