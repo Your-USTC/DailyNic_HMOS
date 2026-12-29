@@ -5,6 +5,7 @@ import { hostContext } from '../constants/BasicConstants';
 export interface ChatTurn {
   question: string;
   answer: string;
+  reasoning?: string;
 }
 
 export interface SavedTurn extends ChatTurn {
@@ -56,12 +57,15 @@ class AIChatStore {
     });
     await db.executeSql(`CREATE TABLE IF NOT EXISTS turns (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL,
-      question TEXT NOT NULL, answer TEXT NOT NULL, created INTEGER NOT NULL)`);
+      question TEXT NOT NULL, answer TEXT NOT NULL, reasoning TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL)`);
     await db.executeSql('CREATE INDEX IF NOT EXISTS chat_order ON turns(chat, seq)');
-    // Existing conversations predate assistant identities. Migrate each column independently.
+    // Older conversations may lack assistant identities or reasoning.
     const columns = await db.querySql('SELECT * FROM turns LIMIT 0');
     const names = columns.columnNames;
     columns.close();
+    if (!names.includes('reasoning')) {
+      await db.executeSql("ALTER TABLE turns ADD COLUMN reasoning TEXT NOT NULL DEFAULT ''");
+    }
     if (!names.includes('nickname')) {
       await db.executeSql("ALTER TABLE turns ADD COLUMN nickname TEXT NOT NULL DEFAULT 'AI 助手'");
     }
@@ -160,7 +164,7 @@ class AIChatStore {
     await this.write(async (tx: relationalStore.Transaction) => {
       const created = Date.now();
       seq = await tx.insert('turns', {
-        chat: chat, question: turn.question, answer: turn.answer, created: created,
+        chat: chat, question: turn.question, answer: turn.answer, reasoning: turn.reasoning ?? '', created: created,
         nickname: persona.nickname, avatar: persona.avatarId
       });
       if (!id) {
@@ -175,7 +179,7 @@ class AIChatStore {
       }
     });
     hostContext().eventHub.emit(CHAT_CHANGED, '');
-    return { id: chat, turn: { seq: seq, question: turn.question, answer: turn.answer,
+    return { id: chat, turn: { seq: seq, question: turn.question, answer: turn.answer, reasoning: turn.reasoning,
       nickname: persona.nickname, avatar: persona.avatarId } };
   }
 
@@ -195,12 +199,13 @@ class AIChatStore {
   }
 
   private async readTurns(db: relationalStore.RdbStore | relationalStore.Transaction, id: string): Promise<SavedTurn[]> {
-    const rows = await db.querySql('SELECT seq, question, answer, nickname, avatar FROM turns WHERE chat = ? ORDER BY seq', [id]);
+    const rows = await db.querySql('SELECT seq, question, answer, nickname, avatar, reasoning ' +
+      'FROM turns WHERE chat = ? ORDER BY seq', [id]);
     const result: SavedTurn[] = [];
     try {
       while (rows.goToNextRow()) {
         result.push({ seq: rows.getLong(0), question: rows.getString(1), answer: rows.getString(2),
-          nickname: rows.getString(3), avatar: rows.getString(4) });
+          nickname: rows.getString(3), avatar: rows.getString(4), reasoning: rows.getString(5) });
       }
       return result;
     } finally {
@@ -226,8 +231,8 @@ class AIChatStore {
   async branch(id: string, seq: number): Promise<ChatBranch> {
     const branch: ChatBranch = { id: 'branch-' + util.generateRandomUUID(), turns: [] };
     await this.write(async (tx: relationalStore.Transaction) => {
-      await tx.execute(`INSERT INTO turns (chat, question, answer, created, nickname, avatar)
-        SELECT ?, question, answer, created, nickname, avatar FROM turns WHERE chat = ? AND seq <= ?
+      await tx.execute(`INSERT INTO turns (chat, question, answer, created, nickname, avatar, reasoning)
+        SELECT ?, question, answer, created, nickname, avatar, reasoning FROM turns WHERE chat = ? AND seq <= ?
         AND EXISTS (SELECT 1 FROM turns WHERE chat = ? AND seq = ?) ORDER BY seq`,
         [branch.id, id, seq, id, seq]);
       branch.turns = await this.readTurns(tx, branch.id);

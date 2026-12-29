@@ -220,7 +220,7 @@ struct ChatPersonas {
         .height(160)
         .maxLength(8000)
         .onChange((value: string) => this.prompt = value)
-      Text('本地演示仅保存提示词，示例回复不会随之改变。')
+      Text('使用此人设发送消息时，提示词会一同发送给所选模型提供商。')
         .fontSize(13)
         .fontColor($r('app.color.transparent_text'))
     }

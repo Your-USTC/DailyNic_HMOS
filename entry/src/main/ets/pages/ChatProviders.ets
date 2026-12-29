@@ -2,11 +2,31 @@ import { userAuth } from '@kit.UserAuthenticationKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { chatProviders } from '../utils/ChatProviders';
 import BackgroundImage from '../utils/BgImageManager';
-import { chatEndpoint, LOCAL, Provider } from '../utils/ChatProtocol';
+import { chatEndpoint, contextLabel, Provider, ThinkingMode } from '../utils/ChatProtocol';
 
 @Builder
 export function ChatProvidersBuilder(name: string, param?: string) {
   ChatProviders()
+}
+
+const EMPTY_PROVIDER: Provider = { id: '', name: '', endpoint: '', model: '', contextTurns: 0,
+  thinkingMode: ThinkingMode.Unset };
+
+interface ThinkingOption extends SelectOption {
+  mode: ThinkingMode;
+}
+
+const THINKING_OPTIONS: ThinkingOption[] = [
+  { value: 'DeepSeek · 开启', mode: ThinkingMode.DeepSeekOn },
+  { value: 'DeepSeek · 关闭', mode: ThinkingMode.DeepSeekOff },
+  { value: '千问 · 开启', mode: ThinkingMode.QwenOn },
+  { value: '千问 · 关闭', mode: ThinkingMode.QwenOff },
+  { value: 'OpenAI · 开启', mode: ThinkingMode.OpenAIOn },
+  { value: 'OpenAI · 关闭', mode: ThinkingMode.OpenAIOff }
+];
+
+function thinkingIndex(mode: ThinkingMode): number {
+  return THINKING_OPTIONS.findIndex((option: ThinkingOption) => option.mode === mode);
 }
 
 @Component
@@ -14,12 +34,16 @@ struct ChatProviders {
   private pathStack: NavPathStack = new NavPathStack();
   @State private items: Provider[] = [];
   @State private active: string = '';
+  @State private loadFailed: boolean = false;
   @State private busy: boolean = false;
   @State private editing: boolean = false;
-  @State private original: Provider = LOCAL;
+  @State private original: Provider = EMPTY_PROVIDER;
   @State private label: string = '';
   @State private address: string = '';
   @State private model: string = '';
+  @State private thinkingMode: ThinkingMode = ThinkingMode.Unset;
+  @State private showThinkingHint: boolean = false;
+  @State private contextTurns: string = '';
   @State private apiKey: string = '';
   @State private visibleKey: boolean = false;
   @State private authenticating: boolean = false;
@@ -40,9 +64,11 @@ struct ChatProviders {
       this.editing = false;
       this.apiKey = '';
       const list = await chatProviders.list();
+      this.loadFailed = false;
       this.items = list.items;
-      this.active = list.active.id;
+      this.active = list.active?.id ?? '';
     } catch {
+      this.loadFailed = true;
       this.getUIContext().getPromptAction().showToast({ message: '提供商配置操作失败，请重试' });
     } finally {
       this.busy = false;
@@ -66,9 +92,11 @@ struct ChatProviders {
       this.busy = false;
     }
     this.original = item;
-    this.label = item.id ? item.name : '';
+    this.label = item.name;
     this.address = item.endpoint;
     this.model = item.model;
+    this.thinkingMode = item.thinkingMode;
+    this.contextTurns = item.contextTurns ? String(item.contextTurns) : '';
     this.error = '';
     this.editing = true;
   }
@@ -114,8 +142,18 @@ struct ChatProviders {
   }
 
   private save(): void {
+    const turns = this.contextTurns.trim();
+    if (!/^\d*$/.test(turns) || !Number.isSafeInteger(Number(turns))) {
+      this.error = '上下文轮数请填写非负整数或留空';
+      return;
+    }
+    if (this.thinkingMode === ThinkingMode.Unset) {
+      this.error = '请选择思考模式';
+      return;
+    }
     const item: Provider = { id: this.original.id, name: this.label.trim(),
-      endpoint: chatEndpoint(this.address), model: this.model.trim() };
+      endpoint: chatEndpoint(this.address), model: this.model.trim(), contextTurns: Number(turns),
+      thinkingMode: this.thinkingMode };
     const secret = this.apiKey.trim();
     if (!item.name || !item.model) {
       this.error = '请填写提供商名称和模型 ID';
@@ -135,7 +173,7 @@ struct ChatProviders {
   private remove(item: Provider): void {
     this.getUIContext().showAlertDialog({
       title: '删除“' + item.name + '”？',
-      message: '将删除配置和密钥，保留历史对话。' + (item.id === this.active ? '删除后将切换到本地演示。' : ''),
+      message: '将删除配置和密钥，保留历史对话。' + (item.id === this.active ? '删除后需重新选择提供商才能发送消息。' : ''),
       primaryButton: { value: '取消', action: () => {} },
       secondaryButton: { value: '删除', fontColor: $r('app.color.red'),
         action: () => this.refresh(() => chatProviders.remove(item.id)) }
@@ -216,6 +254,37 @@ struct ChatProviders {
         Text('模型 ID')
         TextInput({ text: this.model, placeholder: '填写提供商指定的模型 ID' })
           .onChange((value: string) => this.model = value)
+        Row({ space: 6 }) {
+          Text('思考模式')
+          Image($r('app.media.info_circle'))
+            .width(20).height(20).draggable(false)
+            .responseRegion({ x: -6, y: -10, width: 40, height: 40 })
+            .accessibilityText('查看思考模式的参数区别')
+            .onClick(() => this.showThinkingHint = !this.showThinkingHint)
+            .bindPopup(this.showThinkingHint, {
+              message: '请按接口支持的参数选择。\n\n' +
+                'DeepSeek 用 thinking.type 控制开关，开启传 "enabled"，关闭传 "disabled"。\n\n' +
+                '千问用 enable_thinking 控制开关，开启传 true，关闭传 false。\n\n' +
+                'OpenAI 用 reasoning_effort 调节推理强度，开启传 "medium"（中等），关闭传 "none"。',
+              placement: Placement.Top,
+              onStateChange: (status) => {
+                this.showThinkingHint = status.isVisible;
+              }
+            })
+        }
+        Select(THINKING_OPTIONS)
+          .selected(thinkingIndex(this.thinkingMode))
+          .value(THINKING_OPTIONS[thinkingIndex(this.thinkingMode)]?.value ?? '请选择思考模式')
+          .onSelect((index: number) => {
+            this.thinkingMode = THINKING_OPTIONS[index].mode;
+            this.error = '';
+          })
+        Text('上下文长度（历史问答轮数）')
+        TextInput({ text: this.contextTurns, placeholder: '默认携带完整对话历史' })
+          .type(InputType.Number)
+          .onChange((value: string) => this.contextTurns = value)
+        Text('留空或填 0 发送全部历史。填写正整数只发送最近相应轮数，每轮包含一次提问和回答。')
+          .fontSize(13).fontColor($r('app.color.transparent_text'))
         Text('API Key')
         Row({ space: 3 }) {
           TextInput({ text: this.apiKey, placeholder: '仅在本机加密保存' })
@@ -253,11 +322,11 @@ struct ChatProviders {
         Column({ space: 5 }) {
           Text(item.name).fontSize(17).fontWeight(FontWeight.Medium)
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text(item.model || '仅回答示例问题').fontSize(14).fontColor($r('app.color.transparent_text'))
-          if (item.id) {
-            Text(item.endpoint).fontSize(12).fontColor($r('app.color.transparent_text'))
-              .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
+          Text(item.model + ' · ' + contextLabel(item.contextTurns)).fontSize(14).fontColor($r('app.color.transparent_text'))
+          Text('思考模式：' + (THINKING_OPTIONS[thinkingIndex(item.thinkingMode)]?.value ?? '未设置'))
+            .fontSize(14).fontColor($r('app.color.transparent_text'))
+          Text(item.endpoint).fontSize(12).fontColor($r('app.color.transparent_text'))
+            .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         if (item.id === this.active) {
           Text('使用中').fontColor($r('app.color.active_text')).fontSize(13)
@@ -266,9 +335,7 @@ struct ChatProviders {
       .layoutWeight(1)
       .padding({ top: 14, bottom: 14 })
       .onClick(() => this.selectProvider(item))
-      if (item.id) {
-        this.actionButton($r('app.media.edit'), '编辑' + item.name, () => this.edit(item))
-      }
+      this.actionButton($r('app.media.edit'), '编辑' + item.name, () => this.edit(item))
     }
     .width('100%')
     .padding({ left: 16, right: 16 })
@@ -280,14 +347,16 @@ struct ChatProviders {
     NavDestination() {
       Scroll() {
         Column({ space: 12 }) {
-          Text('点按提供商即可切换，对所有对话生效。发送时，所选提供商将收到当前问题、人设提示词和本次对话最近 10 轮问答，包括切换前的内容。请仅使用可信服务。')
+          Text('点按提供商即可切换，对所有对话生效。发送时，提供商将收到当前问题、人设提示词和本次对话的历史消息，默认包括切换前的全部问答。可为每个提供商单独限制历史轮数。请仅使用可信服务。')
             .fontSize(14).fontColor($r('app.color.transparent_text'))
             .margin({ left: 8, right: 8 })
           ForEach(this.items, (item: Provider) => {
             this.providerRow(item)
           }, (item: Provider) => JSON.stringify(item))
-          if (!this.items.length && !this.busy) {
+          if (this.loadFailed && !this.busy) {
             Button('重新加载').onClick(() => this.refresh())
+          } else if (!this.items.length && !this.busy) {
+            Button('添加提供商').onClick(() => this.edit(EMPTY_PROVIDER))
           }
         }
         .width('100%')
@@ -296,7 +365,10 @@ struct ChatProviders {
       }.height('100%').width('100%').align(Alignment.Top).enabled(!this.busy)
       .bindSheet($$this.editing, this.editorSheet(), {
         height: SheetSize.LARGE, preferType: SheetType.CENTER, showClose: false,
-        enableOutsideInteractive: false, onDisappear: () => this.resetKey()
+        enableOutsideInteractive: false, onDisappear: () => {
+          this.showThinkingHint = false;
+          this.resetKey();
+        }
       })
     }
     .title('模型提供商', {
@@ -304,7 +376,7 @@ struct ChatProviders {
       backgroundColor: BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : undefined
     })
     .menus([{ value: '添加提供商', icon: $r('app.media.plus_square'), action: () => {
-      if (!this.busy) this.edit(LOCAL);
+      if (!this.busy) this.edit(EMPTY_PROVIDER);
     } }])
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;

@@ -1,6 +1,6 @@
 import { formulaIcons } from '../utils/FormulaIcons';
 import { chatProviders } from '../utils/ChatProviders';
-import { LOCAL, Provider } from '../utils/ChatProtocol';
+import { contextLabel, Provider } from '../utils/ChatProtocol';
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { FrameCallback } from '@kit.ArkUI';
@@ -14,21 +14,6 @@ import {
 export function AIChatBuilder(name: string, param?: string) {
   AIChat({ chatId: param ?? '' })
 }
-
-const EXAMPLES: ChatTurn[] = [
-  {
-    question: '用直觉解释一下什么是导数',
-    answer: '想象你正在骑车。全程距离除以用时，得到平均速度。如果只看某一秒，再缩短到这一秒中的一小段，平均速度就越来越接近车速表上的读数。\n\n这个**瞬时速度**就是路程 $s(t)$ 对时间的导数：\n\n$$\nv(t)=\\lim_{h\\to 0}\\frac{s(t+h)-s(t)}{h}\n$$'
-  },
-  {
-    question: '帮我安排两小时的高数复习',
-    answer: '1. **前 20 分钟**，合上书默写本章的定义和定理。\n2. 接着用 **60 分钟**限时做题，给卡住的题做标记。\n3. 休息 10 分钟。\n4. **最后 30 分钟**，核对答案并独立重做一道错题。'
-  },
-  {
-    question: '怎么写一封预约答疑的邮件？',
-    answer: '主题：预约本周高数答疑\n\n老师您好！我是您高数课上的学生。关于这周作业的第三题，我在判断能否交换积分次序时遇到了困难。请问周三下午方便占用您十分钟请教一下吗？我会带上自己的解题过程。\n\n谢谢老师！'
-  }
-];
 
 const KEY_HEIGHT = 46;
 const KEY_GAP = 6;
@@ -79,7 +64,7 @@ struct AIChat {
   private avatars: Record<string, string> = {};
   @State private personas: Persona[] = [DEFAULT_PERSONA];
   @State private personasReady: boolean = false;
-  @State private provider: Provider = LOCAL;
+  @State private provider: Provider | undefined = undefined;
   @State private providerReady: boolean = false;
   @State private asking: boolean = false;
   private pathStack: NavPathStack = new NavPathStack();
@@ -312,6 +297,7 @@ struct AIChat {
 
   private async loadProvider(): Promise<void> {
     this.providerReady = false;
+    this.provider = undefined;
     try {
       this.provider = (await chatProviders.list()).active;
       this.providerReady = true;
@@ -325,28 +311,17 @@ struct AIChat {
     if (!question || this.saving || this.loading || this.loadFailed || !this.personasReady || !this.providerReady) {
       return;
     }
-    const example = EXAMPLES.find((item: ChatTurn) => item.question === question);
-    const turn: ChatTurn = {
-      question: question,
-      answer: example?.answer ?? '当前是本地演示，暂时只能回答首页的三个示例问题。'
-    };
+    const provider = this.provider;
+    if (!provider) return;
     const id = this.chatId;
+    const persona = this.personas[0];
     this.saving = true;
+    this.asking = true;
     try {
-      const persona = this.personas[0];
-      if (this.provider.id) {
-        this.asking = true;
-        try {
-          turn.answer = await chatProviders.ask(this.provider, persona.prompt, this.messages, question);
-        } catch (error) {
-          if (!this.draft) this.draft = question;
-          this.getUIContext().getPromptAction().showToast({ message: (error as Error).message });
-          return;
-        } finally {
-          this.asking = false;
-        }
-        if (id !== this.chatId) return;
-      }
+      const reply = await chatProviders.ask(provider, persona.prompt, this.messages, question);
+      this.asking = false;
+      if (id !== this.chatId) return;
+      const turn: ChatTurn = { question: question, answer: reply.answer, reasoning: reply.reasoning };
       const saved = await aiChatStore.append(id, turn, persona);
       if (id !== this.chatId) return;
       if (persona.avatarId) this.avatars[persona.avatarId] = persona.avatar;
@@ -354,11 +329,12 @@ struct AIChat {
       this.messages.push(saved.turn);
       this.render([saved.turn], false);
       this.clearInput();
-    } catch {
-      if (!this.draft) this.draft = question;
-      if (this.formulaMode) this.preview();
-      this.getUIContext().getPromptAction().showToast({ message: '对话保存失败，请重试' });
+    } catch (error) {
+      if (id !== this.chatId) return;
+      const message = this.asking ? (error as Error).message : '对话保存失败，请重试';
+      this.getUIContext().getPromptAction().showToast({ message: message });
     } finally {
+      this.asking = false;
       this.saving = false;
     }
   }
@@ -373,23 +349,13 @@ struct AIChat {
         .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         .fontSize(24).fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.normal_text'))
-      Text(this.provider.id ? '选一个问题开始对话' : '选一个问题，体验示例对话')
-        .fontSize(14).fontColor($r('app.color.transparent_text'))
-        .margin({ bottom: 12 })
-      ForEach(EXAMPLES, (item: ChatTurn) => {
-        Button({ type: ButtonType.Normal }) {
-          Row({ space: 12 }) {
-            Text(item.question)
-              .layoutWeight(1).fontSize(16).fontColor($r('app.color.normal_text'))
-            Image($r('sys.media.ohos_ic_public_arrow_right'))
-              .width(16).height(16).fillColor($r('app.color.active_text'))
-          }
-          .padding(16)
-        }
-        .width('100%').borderRadius(16)
-        .backgroundColor($r('app.color.grid_background'))
-        .onClick(() => this.send(item.question))
-      }, (item: ChatTurn) => item.question)
+      if (this.provider) {
+        Text('输入问题，开始对话')
+          .fontSize(14).fontColor($r('app.color.transparent_text'))
+      } else if (this.providerReady) {
+        Button('选择模型提供商')
+          .onClick(() => this.pathStack.pushPath({ name: 'ChatProviders' }))
+      }
     }
     .width('100%').constraintSize({ maxWidth: 480 })
     .padding({ top: 36, bottom: 16 })
@@ -600,26 +566,28 @@ struct AIChat {
             .padding(0)
             .backgroundColor(Color.Transparent)
             .focusOnTouch(false)
-            .accessibilityText('提供商：' + (this.providerReady ? this.provider.name : '管理'))
+            .accessibilityText('提供商：' + (this.provider?.name ?? '管理'))
             .onClick(() => this.pathStack.pushPath({ name: 'ChatProviders' }))
-            Blank()
+
+            Text('请先选择模型提供商')
+              .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .fontSize(12).fontColor($r('app.color.red'))
+              .layoutWeight(1)
+              .visibility(this.provider ? Visibility.Hidden : Visibility.Visible)
             Button(this.asking ? '等待中' : '发送')
               .height(40)
               .fontSize(15)
               .fontColor(Color.White)
               .backgroundColor('#2459CA')
-              .enabled(this.draft.trim().length > 0)
+              .enabled(!!this.provider && this.providerReady && this.personasReady && this.draft.trim().length > 0)
               .onClick(() => this.send(this.draft))
           }
           .alignItems(VerticalAlign.Center)
           .width('100%')
         }
         .width('100%').padding(8).borderRadius(24)
-        .enabled(!this.saving && !this.loading && !this.loadFailed && this.providerReady && this.personasReady)
+        .enabled(!this.saving && !this.loading && !this.loadFailed)
         .backgroundColor($r('app.color.grid_background'))
-        Text(this.provider.id ? this.provider.model + ' · 发送时携带人设和最近 10 轮问答' : '本地演示 · 未连接 AI 服务 · 对话保存在本机')
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          .fontSize(12).fontColor($r('app.color.transparent_text'))
       }
       .width('100%').constraintSize({ maxWidth: 760 }).height('100%')
       .padding({ left: 16, right: 16, bottom: 12 })

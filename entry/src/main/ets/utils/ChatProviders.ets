@@ -3,11 +3,11 @@ import { http } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
 import { hostContext } from '../constants/BasicConstants';
 import { ChatTurn } from './AIChatStore';
-import { chatAnswer, chatBody, LOCAL, Provider } from './ChatProtocol';
+import { chatAnswer, chatBody, chatEndpoint, ChatReply, Provider, ThinkingMode } from './ChatProtocol';
 
 export interface ProviderList {
   items: Provider[];
-  active: Provider;
+  active?: Provider;
 }
 
 class ProviderStore {
@@ -19,7 +19,8 @@ class ProviderStore {
     });
     await db.executeSql(`CREATE TABLE IF NOT EXISTS providers (
       id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, endpoint TEXT NOT NULL,
-      model TEXT NOT NULL, secret TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0)`);
+      model TEXT NOT NULL, secret TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0,
+      context_turns INTEGER NOT NULL DEFAULT 0, thinking_mode INTEGER NOT NULL DEFAULT 0)`);
     return db;
   }
 
@@ -35,12 +36,14 @@ class ProviderStore {
 
   async list(): Promise<ProviderList> {
     const db = await this.database();
-    const rows = await db.querySql('SELECT id, name, endpoint, model, active FROM providers ORDER BY rowid');
-    const result: ProviderList = { items: [LOCAL], active: LOCAL };
+    const rows = await db.querySql('SELECT id, name, endpoint, model, active, context_turns, thinking_mode ' +
+      'FROM providers ORDER BY rowid');
+    const result: ProviderList = { items: [] };
     try {
       while (rows.goToNextRow()) {
         const item: Provider = { id: rows.getString(0), name: rows.getString(1),
-          endpoint: rows.getString(2), model: rows.getString(3) };
+          endpoint: rows.getString(2), model: rows.getString(3), contextTurns: rows.getLong(5),
+          thinkingMode: rows.getLong(6) as ThinkingMode };
         result.items.push(item);
         if (rows.getLong(4)) result.active = item;
       }
@@ -53,15 +56,16 @@ class ProviderStore {
   async save(item: Provider, key: string): Promise<void> {
     if (!key.trim()) throw new Error('Missing API key');
     const db = await this.database();
+    const values: relationalStore.ValuesBucket = {
+      name: item.name, endpoint: item.endpoint, model: item.model, secret: key,
+      context_turns: item.contextTurns, thinking_mode: item.thinkingMode
+    };
     if (!item.id) {
-      await db.insert('providers', { id: util.generateRandomUUID(), name: item.name,
-        endpoint: item.endpoint, model: item.model, secret: key });
+      values.id = util.generateRandomUUID();
+      await db.insert('providers', values);
       return;
     }
     const filter = new relationalStore.RdbPredicates('providers').equalTo('id', item.id);
-    const values: relationalStore.ValuesBucket = {
-      name: item.name, endpoint: item.endpoint, model: item.model, secret: key
-    };
     if (await db.update(values, filter) !== 1) throw new Error('Stale provider');
   }
 
@@ -78,8 +82,8 @@ class ProviderStore {
   async credential(item: Provider, activeOnly: boolean): Promise<string> {
     const db = await this.database();
     const rows = await db.querySql('SELECT secret FROM providers WHERE id = ? AND endpoint = ? AND model = ?' +
-      (activeOnly ? ' AND active = 1' : ''),
-      [item.id, item.endpoint, item.model]);
+      ' AND context_turns = ? AND thinking_mode = ?' + (activeOnly ? ' AND active = 1' : ''),
+      [item.id, item.endpoint, item.model, item.contextTurns, item.thinkingMode]);
     try {
       return rows.goToNextRow() ? rows.getString(0) : '';
     } finally {
@@ -87,16 +91,18 @@ class ProviderStore {
     }
   }
 
-  async ask(item: Provider, prompt: string, turns: ChatTurn[], question: string): Promise<string> {
+  async ask(item: Provider, prompt: string, turns: ChatTurn[], question: string): Promise<ChatReply> {
+    const endpoint = chatEndpoint(item.endpoint);
+    if (!endpoint || endpoint !== item.endpoint) throw new Error('请检查提供商的 HTTPS 接口地址');
     const key = await this.credential(item, true).catch(() => '');
     if (!key) throw new Error('请重新选择模型提供商');
     const request = http.createHttp();
     let response: http.HttpResponse;
     try {
-      response = await request.request(item.endpoint, {
+      response = await request.request(endpoint, {
         method: http.RequestMethod.POST,
         header: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
-        extraData: chatBody(item.model, prompt, turns, question),
+        extraData: chatBody(item.model, prompt, turns, question, item.contextTurns, item.thinkingMode),
         usingCache: false, maxRedirects: 0, connectTimeout: 15000, readTimeout: 90000,
         expectDataType: http.HttpDataType.STRING
       });
@@ -108,8 +114,12 @@ class ProviderStore {
     const code = response.responseCode;
     if (code === 401 || code === 403) throw new Error('请检查 API Key 和模型权限');
     if (code === 429) throw new Error('请求过多或额度不足');
+    if (code === 413) throw new Error('请求过大，请在提供商设置中减少上下文轮数');
+    if ((code === 400 || code === 422) && item.thinkingMode !== ThinkingMode.Unset) {
+      throw new Error('请求失败（' + code + '），请检查模型 ID 和思考模式是否与接口匹配');
+    }
     if (code !== 200) throw new Error('请求失败（' + code + '），请检查接口和模型 ID');
-    const answer = chatAnswer(response.result as string);
+    const answer = chatAnswer(response.result as string, item.thinkingMode);
     if (!answer) throw new Error('未收到有效回答，请检查接口是否兼容');
     return answer;
   }

@@ -17,12 +17,31 @@ function bubble(role, text, label = role === 'preview' ? '输入预览' : '我')
   const node = document.createElement('article');
   node.className = role;
   node.setAttribute('aria-label', label);
+  renderText(node, text);
+  return node;
+}
+
+function renderText(node, text) {
   try {
     node.innerHTML = md.render(text);
   } catch {
     node.textContent = text;
   }
-  return node;
+}
+
+function thinkingPanel(text) {
+  const panel = document.createElement('details');
+  panel.className = 'thinking';
+  const summary = document.createElement('summary');
+  summary.textContent = '思考过程';
+  panel.append(summary);
+  panel.addEventListener('toggle', () => {
+    if (!panel.open || panel.childElementCount > 1) return;
+    const content = document.createElement('div');
+    renderText(content, text);
+    panel.append(content);
+  });
+  return panel;
 }
 
 function reply(turn, avatarData) {
@@ -42,6 +61,7 @@ function reply(turn, avatarData) {
     avatar.append(image);
   }
   heading.append(avatar, name);
+  if (turn.reasoning) node.prepend(thinkingPanel(turn.reasoning));
   node.prepend(heading);
   return node;
 }
