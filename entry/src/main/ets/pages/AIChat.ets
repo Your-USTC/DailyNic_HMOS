@@ -1,6 +1,11 @@
+import { formulaIcons } from '../utils/FormulaIcons';
 import { webview } from '@kit.ArkWeb';
+import { FrameCallback } from '@kit.ArkUI';
 import { hostContext } from '../constants/BasicConstants';
 import { aiChatStore, CHAT_CHANGED, ChatTurn } from '../utils/AIChatStore';
+import {
+  FORMAT_SECTION, FORMULA_SECTIONS, formulaAt, FormulaKey, FormulaRange, FormulaSection, insertFormula, shiftFields
+} from '../utils/ChatFormula';
 
 @Builder
 export function AIChatBuilder(name: string, param?: string) {
@@ -22,9 +27,38 @@ const EXAMPLES: ChatTurn[] = [
   }
 ];
 
+const KEY_HEIGHT = 46;
+const KEY_GAP = 6;
+const GRID_HEIGHT = KEY_HEIGHT * 2.6 + KEY_GAP * 2;
+
+class SelectionFrame extends FrameCallback {
+  private apply: () => void;
+
+  constructor(apply: () => void) {
+    super();
+    this.apply = apply;
+  }
+
+  onIdle(): void {
+    this.apply();
+  }
+}
+
 @Component
 struct AIChat {
   @State private draft: string = '';
+  @State private formulaMode: boolean = false;
+  @State private sectionIndex: number = 0;
+  @State private hintText: string = '';
+  @State private fields: FormulaRange[] = [];
+  private pendingSelection?: FormulaRange;
+  private editing: boolean = false;
+  @State private icons: string[] = [];
+  @State private iconsLoading: boolean = false;
+  private iconRequest: number = 0;
+  private keyScroller: Scroller = new Scroller();
+  @State private selectionStart: number = 0;
+  @State private selectionEnd: number = 0;
   chatId: string = '';
   @State private messages: ChatTurn[] = [];
   @State private loading: boolean = false;
@@ -48,6 +82,8 @@ struct AIChat {
   }
 
   aboutToDisappear(): void {
+    this.iconRequest++;
+    this.pendingSelection = undefined;
     hostContext().eventHub.off(CHAT_CHANGED, this.onChanged);
   }
 
@@ -57,8 +93,7 @@ struct AIChat {
     this.loadFailed = false;
     this.messages = [];
     this.render([], true);
-    this.draft = '';
-    this.input.stopEditing();
+    this.clearInput();
   }
 
   private async restore(): Promise<void> {
@@ -89,6 +124,89 @@ struct AIChat {
 
   private input: TextAreaController = new TextAreaController();
 
+  private clearInput(): void {
+    this.draft = '';
+    this.selectionStart = this.selectionEnd = 0;
+    if (this.formulaMode) this.toggleFormula();
+    this.input.stopEditing();
+  }
+
+  private preview(): void {
+    if (!this.ready) return;
+    const value = this.formulaMode ? JSON.stringify(this.draft) : 'null';
+    this.controller.runJavaScript(`window.previewDraft(${value})`)
+      .catch(() => this.renderFailed = true);
+  }
+
+  private toggleFormula(): void {
+    this.formulaMode = !this.formulaMode;
+    if (this.formulaMode) {
+      this.loadIcons();
+    } else {
+      this.iconRequest++;
+      this.hintText = '';
+      this.fields = [];
+      this.pendingSelection = undefined;
+    }
+    this.preview();
+  }
+
+  private selectSection(index: number): void {
+    this.keyScroller.scrollEdge(Edge.Top);
+    this.sectionIndex = index;
+    this.loadIcons();
+    this.hintText = '';
+  }
+
+  private activeSection(): FormulaSection {
+    return FORMULA_SECTIONS[this.sectionIndex];
+  }
+
+  private addFormula(key: FormulaKey): void {
+    const edit = insertFormula(this.draft, this.selectionStart, this.selectionEnd, key.tex, key.markdown);
+    this.fields = edit.remaining.concat(shiftFields(this.draft, edit.text, this.fields));
+    this.draft = edit.text;
+    this.hintText = key.hint;
+    this.preview();
+    this.selectRange(edit.start, edit.end);
+  }
+
+  private advanceFormula(): void {
+    const next = this.fields.shift();
+    if (next) {
+      this.selectRange(next.start, next.end);
+      return;
+    }
+    const formula = formulaAt(this.draft, this.selectionStart, this.selectionEnd);
+    if (formula) {
+      this.selectRange(formula.after, formula.after);
+      this.hintText = '';
+    }
+  }
+
+  private selectRange(start: number, end: number): void {
+    this.selectionStart = start;
+    this.selectionEnd = end;
+    this.pendingSelection = { start, end };
+    if (this.editing) {
+      this.applySelectionAfterLayout();
+    } else {
+      this.getUIContext().getFocusController().requestFocus('chatDraft');
+    }
+  }
+
+  private applySelectionAfterLayout(): void {
+    const range = this.pendingSelection;
+    if (!range) return;
+    // Wait until the focused TextArea has laid out the new draft.
+    this.getUIContext().postFrameCallback(new SelectionFrame(() => {
+      if (this.editing && this.pendingSelection === range) {
+        this.pendingSelection = undefined;
+        this.input.setTextSelection(range.start, range.end, { menuPolicy: MenuPolicy.HIDE });
+      }
+    }));
+  }
+
   private async send(text: string): Promise<void> {
     const question = text.trim();
     if (!question || this.saving || this.loading || this.loadFailed) {
@@ -107,10 +225,10 @@ struct AIChat {
       this.chatId = savedId;
       this.messages.push(turn);
       this.render([turn], false);
-      this.draft = '';
-      this.input.stopEditing();
+      this.clearInput();
     } catch {
-      this.draft = question;
+      if (!this.draft) this.draft = question;
+      if (this.formulaMode) this.preview();
       this.getUIContext().getPromptAction().showToast({ message: '对话保存失败，请重试' });
     } finally {
       this.saving = false;
@@ -147,6 +265,115 @@ struct AIChat {
     .padding({ top: 36, bottom: 16 })
   }
 
+  private async loadIcons(): Promise<void> {
+    const id = ++this.iconRequest;
+    if (this.activeSection() === FORMAT_SECTION) {
+      this.icons = [];
+      this.iconsLoading = false;
+      return;
+    }
+    this.iconsLoading = true;
+    if (!this.ready) {
+      // onPageEnd starts a fresh request. Keep the keyboard usable if the Web page fails.
+      setTimeout(() => {
+        if (id === this.iconRequest) {
+          this.icons = [];
+          this.iconsLoading = false;
+        }
+      }, 3000);
+      return;
+    }
+    try {
+      const images = await formulaIcons(hostContext(), this.controller, this.activeSection(), id,
+        () => id !== this.iconRequest);
+      if (id === this.iconRequest) this.icons = images;
+    } catch {
+      if (id === this.iconRequest) this.icons = [];
+    } finally {
+      if (id === this.iconRequest) this.iconsLoading = false;
+    }
+  }
+
+  @Builder
+  formulaBar() {
+    Column({ space: 6 }) {
+      Row({ space: 6 }) {
+        List({ space: 6 }) {
+          ForEach(FORMULA_SECTIONS, (section: FormulaSection, index: number) => {
+            ListItem() {
+              Button(section.title, { type: ButtonType.Normal })
+                .height(32).padding({ left: 12, right: 12 }).borderRadius(16)
+                .fontSize(14)
+                .fontColor(index === this.sectionIndex ? Color.White : $r('app.color.normal_text'))
+                .backgroundColor(index === this.sectionIndex ? '#2459CA' : Color.Transparent)
+                .focusOnTouch(false)
+                .onClick(() => this.selectSection(index))
+            }
+          }, (section: FormulaSection) => section.title)
+        }
+        .layoutWeight(1).height(32)
+        .listDirection(Axis.Horizontal).scrollBar(BarState.Off)
+        Button('完成').fontSize(14).height(32)
+          .focusOnTouch(false)
+          .fontColor($r('app.color.active_text')).backgroundColor(Color.Transparent)
+          .onClick(() => this.toggleFormula())
+      }
+      .width('100%').alignItems(VerticalAlign.Center)
+      Stack() {
+        if (this.iconsLoading) {
+          Row({ space: 8 }) {
+            LoadingProgress().width(20).height(20)
+            Text('加载中…').fontSize(14).fontColor($r('app.color.normal_text'))
+          }
+        } else {
+          Grid(this.keyScroller) {
+            ForEach(this.activeSection().keys, (key: FormulaKey, index: number) => {
+              GridItem() {
+                Button({ type: ButtonType.Normal }) {
+                  if (this.icons[index]) {
+                    Image(this.icons[index])
+                      .width('96%').height(40).objectFit(ImageFit.Contain)
+                      .onError(() => {
+                        this.icons[index] = '';
+                      })
+                  } else {
+                    Text(key.label).fontSize(18).fontColor($r('app.color.normal_text'))
+                  }
+                }
+                .width('100%').height(KEY_HEIGHT).padding(0).borderRadius(10)
+                .backgroundColor($r('app.color.grid_background'))
+                .accessibilityText(key.label + '，' + key.hint)
+                .focusOnTouch(false)
+                .onClick(() => this.addFormula(key))
+              }
+            }, (key: FormulaKey) => key.label)
+          }
+          .width('100%').height('100%')
+          .columnsTemplate(this.activeSection().columns === 4 ? '1fr 1fr 1fr 1fr' : '1fr 1fr 1fr 1fr 1fr 1fr')
+          .columnsGap(KEY_GAP).rowsGap(KEY_GAP)
+          .scrollBar(BarState.Off)
+        }
+      }
+      .width('100%').height(GRID_HEIGHT)
+      Row() {
+        Text(this.hintText || (this.activeSection() === FORMAT_SECTION ?
+          '首行可用于文字和公式，次行用于公式' : '蓝色部分可编辑，选中文字后可套用模板'))
+          .fontSize(12).fontColor($r('app.color.active_text'))
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        if (this.fields.length || formulaAt(this.draft, this.selectionStart, this.selectionEnd)) {
+          Button(this.fields.length ? '下一项' : '移出公式')
+            .fontSize(13).height(30).padding({ left: 8, right: 8 })
+            .fontColor($r('app.color.active_text')).backgroundColor(Color.Transparent)
+            .focusOnTouch(false)
+            .onClick(() => this.advanceFormula())
+        }
+      }
+      .width('100%').height(30)
+    }
+    .width('100%').enabled(!this.saving)
+  }
+
   build() {
     NavDestination() {
       Column({ space: 10 }) {
@@ -156,18 +383,22 @@ struct AIChat {
             .javaScriptAccess(true)
             .darkMode(WebDarkMode.Auto)
             .backgroundColor($r('app.color.normal_background'))
-            .visibility(this.messages.length > 0 ? Visibility.Visible : Visibility.Hidden)
+            .visibility(this.messages.length > 0 || this.formulaMode ? Visibility.Visible : Visibility.Hidden)
             .onPageBegin(() => this.ready = false)
             .onPageEnd(() => {
               this.ready = true;
               this.renderFailed = false;
               this.render(this.messages, true);
+              if (this.formulaMode) {
+                this.preview();
+                this.loadIcons();
+              }
             })
           if (this.loading) {
             LoadingProgress().width(36).height(36)
           } else if (this.loadFailed) {
             Button('读取失败，点击重试').onClick(() => this.restore())
-          } else if (this.messages.length === 0) {
+          } else if (this.messages.length === 0 && !this.formulaMode) {
             Scroll() {
               this.welcome()
             }
@@ -178,11 +409,38 @@ struct AIChat {
           }
         }
         .layoutWeight(1).width('100%')
+        if (this.formulaMode) {
+          this.formulaBar()
+        }
         Row({ space: 8 }) {
+          Button('ƒx', { type: ButtonType.Circle })
+            .width(40).height(40).fontSize(18).padding(0)
+            .accessibilityText(this.formulaMode ? '关闭输入预览' : '插入公式或格式')
+            .backgroundColor(this.formulaMode ? '#2459CA' : Color.Transparent)
+            .fontColor(this.formulaMode ? Color.White : $r('app.color.active_text'))
+            .focusOnTouch(false)
+            .onClick(() => this.toggleFormula())
           TextArea({ text: this.draft, controller: this.input, placeholder: '输入问题…' })
+            .id('chatDraft')
             .layoutWeight(1).maxLines(5).fontSize(16)
             .backgroundColor(Color.Transparent)
-            .onChange((value: string) => this.draft = value)
+            .onEditChange((editing: boolean) => {
+              this.editing = editing;
+              if (editing) this.applySelectionAfterLayout();
+            })
+            .onTextSelectionChange((start: number, end: number) => {
+              if (this.pendingSelection) return;
+              this.selectionStart = Math.min(start, end);
+              this.selectionEnd = Math.max(start, end);
+            })
+            .onChange((value: string) => {
+              if (value !== this.draft) {
+                this.pendingSelection = undefined;
+                if (this.fields.length) this.fields = shiftFields(this.draft, value, this.fields);
+              }
+              this.draft = value;
+              if (this.formulaMode) this.preview();
+            })
           Button('发送')
             .height(40).fontSize(15).fontColor(Color.White)
             .backgroundColor('#2459CA')
@@ -192,7 +450,7 @@ struct AIChat {
         .width('100%').padding(8).borderRadius(24)
         .enabled(!this.saving && !this.loading && !this.loadFailed)
         .backgroundColor($r('app.color.grid_background'))
-        .alignItems(VerticalAlign.Bottom)
+        .alignItems(VerticalAlign.Center)
         Text('本地演示 · 未连接 AI 服务 · 对话保存在本机')
           .fontSize(12).fontColor($r('app.color.transparent_text'))
       }
@@ -200,6 +458,11 @@ struct AIChat {
       .padding({ left: 16, right: 16, bottom: 12 })
     }
     .title('AI 对话')
+    .onBackPressed(() => {
+      if (!this.formulaMode) return false;
+      this.toggleFormula();
+      return true;
+    })
     .menus([{ value: '新对话', icon: $r('app.media.doc_plaintext_and_pencil'), action: () => {
       if (!this.saving) this.newChat();
     } }])

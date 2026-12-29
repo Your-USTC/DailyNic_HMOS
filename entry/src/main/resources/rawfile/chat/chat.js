@@ -16,7 +16,7 @@ md.renderer.rules.image = (tokens, i) => md.utils.escapeHtml(tokens[i].content);
 function bubble(role, text) {
   const node = document.createElement('article');
   node.className = role;
-  node.setAttribute('aria-label', role === 'user' ? '我' : 'AI 助手');
+  node.setAttribute('aria-label', role === 'preview' ? '输入预览' : role === 'user' ? '我' : 'AI 助手');
   try {
     node.innerHTML = md.render(text);
   } catch {
@@ -25,12 +25,42 @@ function bubble(role, text) {
   return node;
 }
 
+const preview = document.querySelector('aside');
+const draft = document.querySelector('#draft');
+let chatScroll = 0;
+let scrollToLatest = false;
+let frame;
+window.previewDraft = text => {
+  cancelAnimationFrame(frame);
+  if (text === null) {
+    preview.hidden = true;
+    draft.replaceChildren();
+    log.hidden = false;
+    window.scrollTo(0, scrollToLatest ? document.documentElement.scrollHeight : chatScroll);
+    scrollToLatest = false;
+    return;
+  }
+  if (preview.hidden) {
+    chatScroll = window.scrollY;
+    log.hidden = true;
+    preview.hidden = false;
+  }
+  frame = requestAnimationFrame(() => {
+    const follow = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+    const value = text.trim();
+    if (value) draft.replaceChildren(bubble('preview', value));
+    else draft.replaceChildren();
+    if (follow) window.scrollTo(0, document.documentElement.scrollHeight);
+  });
+};
+
 window.renderChat = (turns, reset) => {
   if (reset) log.replaceChildren();
   for (const turn of turns) {
     log.append(bubble('user', turn.question), bubble('assistant', turn.answer));
   }
   requestAnimationFrame(() => {
-    window.scrollTo(0, document.documentElement.scrollHeight);
+    if (preview.hidden) window.scrollTo(0, document.documentElement.scrollHeight);
+    else scrollToLatest = true;
   });
 };

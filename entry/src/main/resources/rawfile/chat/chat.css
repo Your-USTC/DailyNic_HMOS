@@ -9,6 +9,16 @@
 }
 body { margin: 0; color: var(--ink); font: 16px/1.65 system-ui, sans-serif; }
 main { padding: 12px 0; }
+aside:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 12px 0 4px;
+}
+header { font-size: 14px; color: var(--accent); margin-bottom: 8px; }
+#draft:empty::before { content: '点按插入公式或格式，也可先选中文字'; opacity: .7; font-size: 14px; }
 article {
   box-sizing: border-box;
   padding: 12px 14px;
