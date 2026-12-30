@@ -31,7 +31,7 @@ export function chatEndpoint(value: string): string {
   const match = /^https:\/\/([a-z0-9.-]+)(?::(\d{1,5}))?(?:\/[a-z0-9._~/-]*)?$/i.exec(base);
   if (!match || !match[1].split('.').every((part: string) => /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/i.test(part)) ||
     (match[2] && (Number(match[2]) < 1 || Number(match[2]) > 65535)) || /\/\.{1,2}(\/|$)/.test(base)) return '';
-  return base.endsWith('/chat/completions') ? base : base + '/chat/completions';
+  return base;
 }
 
 interface ImageUrl {

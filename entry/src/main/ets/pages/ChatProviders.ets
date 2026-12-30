@@ -243,7 +243,7 @@ struct ChatProviders {
         TextInput({ text: this.label, placeholder: '例如 DeepSeek' }).maxLength(40)
           .onChange((value: string) => this.label = value)
         Text('接口地址（OpenAI 兼容）')
-        TextInput({ text: this.address, placeholder: 'https://api.example.com/v1' })
+        TextInput({ text: this.address, placeholder: 'https://api.example.com/v1/chat/completions' })
           .onChange((value: string) => {
             this.address = value;
             if (this.prefilled && chatEndpoint(value) !== this.original.endpoint) {
@@ -251,8 +251,6 @@ struct ChatProviders {
               this.error = '更改地址后请重新输入 API Key';
             }
           })
-        Text('自动补全 /chat/completions，也可填写完整地址。')
-          .fontSize(13).fontColor($r('app.color.transparent_text'))
         Text('模型 ID')
         TextInput({ text: this.model, placeholder: '填写提供商指定的模型 ID' })
           .onChange((value: string) => this.model = value)
