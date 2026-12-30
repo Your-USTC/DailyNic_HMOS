@@ -43,7 +43,7 @@ struct ChatTools {
       .width('100%').height('100%').padding({ left: 12, right: 12, top: 8, bottom: 24 })
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
     }
-    .title({ main: '工具管理', sub: `已启用 ${this.active.length} / ${chatTools.length}，AI 能够调用这些工具` }, {
+    .title({ main: '工具管理', sub: `已启用 ${this.active.length}/${chatTools.length}，AI 能够调用这些工具` }, {
       backgroundBlurStyle: BackgroundImage.blurLevel,
       backgroundColor: BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : undefined
     })

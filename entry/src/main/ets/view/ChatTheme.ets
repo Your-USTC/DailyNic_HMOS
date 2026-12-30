@@ -29,7 +29,7 @@ export function chatInk(dark: boolean = BackgroundImage.darkMode): string {
 
 @Builder
 export function ChatActiveBadge() {
-  Text('使用中')
+  Text('在用')
     .fontSize(13)
     .fontColor(chatInk())
     .padding({ left: 8, right: 8, top: 3, bottom: 3 })

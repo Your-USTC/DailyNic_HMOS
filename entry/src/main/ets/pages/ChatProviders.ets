@@ -352,28 +352,35 @@ struct ChatProviders {
   @Builder
   providerRow(item: Provider) {
     Row({ space: 8 }) {
-      Row({ space: 12 }) {
-        Column({ space: 5 }) {
-          Text(item.name + (isBuiltin(item) ? '（内置）' : '')).fontSize(17).fontWeight(FontWeight.Medium)
+      Row({ space: 6 }) {
+        Column() {
+          Text(item.name + (isBuiltin(item) ? '（学校）' : '')).fontSize(17).fontWeight(FontWeight.Medium)
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text(item.model + (item.multimodal ? ' · 多模态' : '') + ' · ' + contextLabel(item.contextTurns))
+            .margin({ bottom: 3 })
+          Text(item.model + (item.multimodal ? '，多模态' : '') + '，' + contextLabel(item.contextTurns))
             .fontSize(14).fontColor($r('app.color.transparent_text'))
           Text('思考模式：' + (THINKING_OPTIONS[thinkingIndex(item.thinkingMode)]?.value ?? '未设置'))
             .fontSize(14).fontColor($r('app.color.transparent_text'))
           Text(item.endpoint).fontSize(12).fontColor($r('app.color.transparent_text'))
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        if (item.id === this.active) {
-          ChatActiveBadge()
-        }
       }
       .layoutWeight(1)
-      .padding({ top: 14, bottom: 14 })
-      this.actionButton($r('app.media.edit'), '编辑' + item.name, () => this.edit(item))
+      if (item.id === this.active) {
+        Column({ space: 6 }) {
+          this.actionButton($r('app.media.edit'), '编辑' + item.name, () => this.edit(item))
+          ChatActiveBadge()
+        }
+        .alignItems(HorizontalAlign.End)
+      } else {
+        this.actionButton($r('app.media.edit'), '编辑' + item.name, () => this.edit(item))
+      }
     }
     .width('100%')
-    .padding({ left: 16, right: 16 })
+    .padding(item.id === this.active ? 13 : 16)
     .borderRadius(20)
+    .borderColor(item.id === this.active ? chatAccent() : undefined)
+    .borderWidth(item.id === this.active ? 3 : undefined)
     .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
     .clip(true)
@@ -384,21 +391,24 @@ struct ChatProviders {
   build() {
     NavDestination() {
       Scroll() {
-        Column({ space: 12 }) {
-          Column({ space: 8 }) {
-            Text('USTC 大模型公共服务平台').fontSize(17).fontWeight(FontWeight.Medium)
-            Text('内置提供商：接口地址固定，登录 llm.ustc.edu.cn 后自动获取 API Key 和这把 Key 授权的对话模型。')
-              .fontSize(13).fontColor($r('app.color.transparent_text'))
-            Button('登录获取 Key 与模型').backgroundColor(chatAccent()).fontColor(onChatAccent())
-              .onClick(() => this.openUstc())
+        Column({ space: 8 }) {
+          Row() {
+            Column() {
+              Text('前往 USTC 大模型公共服务平台').fontSize(17).fontWeight(FontWeight.Medium).width('100%')
+              Text('登录 llm.ustc.edu.cn，自动获取 API Key 和这把 Key 可用的对话模型，即可使用学校提供的模型，每天一亿 tokens。需要校园网环境，或者连接 iWAN（如果你在非校园网环境打开此页面，会显示教程）。')
+                .fontSize(13).fontColor($r('app.color.transparent_text')).width('100%')
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            Image($r('app.media.right_arrow')).height(36)
           }
-          .alignItems(HorizontalAlign.Start)
-          .width('100%')
           .padding(16)
           .borderRadius(20)
+          .alignItems(VerticalAlign.Center)
           .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
           .backgroundBlurStyle(BackgroundImage.blurLevel)
-          .clip(true)
+          .onClick(() => this.openUstc())
+
           ForEach(this.items, (item: Provider) => {
             this.providerRow(item)
           }, (item: Provider) => JSON.stringify(item))

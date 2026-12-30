@@ -222,7 +222,7 @@ export struct AIChatHistory {
 
   @Builder
   chatCard(chat: ChatSummary) {
-    Row() {
+    Row({ space: 8 }) {
       Column({ space: 6 }) {
         Text(chat.title).fontSize(16).fontColor($r('app.color.normal_text'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -231,24 +231,21 @@ export struct AIChatHistory {
             .fontSize(13).fontColor($r('app.color.transparent_text'))
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
-        Text(`${this.timestamp(chat.updatedAt)}  ·  ${chat.count} 轮对话`)
+        Text(`${this.timestamp(chat.updatedAt)}  |  ${chat.count} 轮对话`)
           .fontSize(13).fontColor($r('app.color.transparent_text'))
       }
-      .alignItems(HorizontalAlign.Start).layoutWeight(1).padding(16)
-      .stateStyles({
-        normal: { .backgroundColor(Color.Transparent) },
-        clicked: { .backgroundColor($r('app.color.press_background')) }
-      })
-      .onClick(() => this.openChat(chat.id))
-      Button({ type: ButtonType.Circle }) {
-        Image($r('app.media.trash_red')).width(18).height(18)
+      .alignItems(HorizontalAlign.Start).layoutWeight(1)
+      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+        Image($r('app.media.trash_red')).width(22).height(22)
       }
-      .width(44).height(44).backgroundColor(Color.Transparent)
+      .width(40).height(40)
       .accessibilityText('删除对话').onClick(() => this.confirmDelete(chat))
     }
-    .padding({ right: 6 }).borderRadius(20)
+    .padding(16).borderRadius(20)
     .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
+    .stateStyles({ clicked: { .backgroundColor($r('app.color.press_background')) } })
+    .onClick(() => this.openChat(chat.id))
     .clip(true)
   }
 

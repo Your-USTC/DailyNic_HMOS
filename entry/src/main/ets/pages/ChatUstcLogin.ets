@@ -6,6 +6,7 @@ import { SimpleLink } from '../constants/Links';
 import { chatProviders } from '../utils/ChatProviders';
 import { Provider } from '../utils/ChatProtocol';
 import PasswordDialog from '../view/PasswordDialog';
+import { WebErrorHint } from '../view/WebErrorHint';
 import accountInfoProvider from '../utils/Encryption';
 import { fillInformationJS } from '../utils/tools';
 import UnifiedPreferences, { PASSWORD_KEY, REMIND_KEY, UID_KEY } from '../utils/UnifyPreference';
@@ -95,6 +96,8 @@ struct ChatUstcLogin {
   @State private guideShown: boolean = true;
   @State private promptShown: boolean = false;
   @State private promptText: string = '';
+  @State private loadError: string = '';
+  @State private loadErrorCode: number = 0;
 
   aboutToAppear(): void {
     this.bridge.onKeys = (text: string): void => {
@@ -426,11 +429,32 @@ struct ChatUstcLogin {
             .onControllerAttached(() => {
               this.controller.registerJavaScriptProxy(accountInfoProvider, 'infoProvider', ['getUID', 'getPassword'], []);
             })
+            .onPageBegin(() => {
+              this.loadError = '';
+            })
             .onPageEnd(() => {
               this.tryAutoFill();
               this.probe();
             })
-          if (this.guideShown) {
+            .onErrorReceive((event) => {
+              // 只处理主框架的加载失败，子资源报错不弹整页提示
+              if (event && event.request.isMainFrame()) {
+                this.loadErrorCode = event.error.getErrorCode();
+                this.loadError = event.error.getErrorInfo();
+              }
+            })
+          if (this.loadError !== '') {
+            WebErrorHint({
+              message: $loadError,
+              code: this.loadErrorCode,
+              controller: this.controller,
+              onExit: () => {
+                this.controller.terminateRenderProcess();
+                this.pathStack.pop();
+              }
+            })
+          }
+          if (this.guideShown && this.loadError === '') {
             Column() {
               this.guide()
             }

@@ -62,7 +62,7 @@
     },
     {
       "name": "unlock_item_num",
-      "value": "已解锁条目数: %d/%d"
+      "value": "已解锁条目数 %d/%d"
     },
     {
       "name": "require_more_sentences",

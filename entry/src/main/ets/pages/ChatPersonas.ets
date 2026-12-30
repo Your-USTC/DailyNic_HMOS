@@ -1,4 +1,4 @@
-import { chatInk, ChatActiveBadge } from '../view/ChatTheme';
+import { chatAccent, chatInk, ChatActiveBadge } from '../view/ChatTheme';
 import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
@@ -297,8 +297,10 @@ struct ChatPersonas {
       }
     }
     .width('100%')
-    .padding({ left: 16, right: 16 })
+    .padding({ left: item.id === this.items[0].id ? 13 : 16, right: item.id === this.items[0].id ? 13 : 16 })
     .borderRadius(20)
+    .borderColor(item.id === this.items[0].id ? chatAccent() : undefined)
+    .borderWidth(item.id === this.items[0].id ? 3 : undefined)
     .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
     .clip(true)
