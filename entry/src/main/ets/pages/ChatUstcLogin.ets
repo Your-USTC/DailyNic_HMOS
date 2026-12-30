@@ -1,4 +1,4 @@
-import { chatInk, chatAccent } from '../view/ChatTheme';
+import { chatInk, chatAccent, onChatAccent } from '../view/ChatTheme';
 import { ExceptionPrompt, MarginType } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import BackgroundImage from '../utils/BgImageManager';
@@ -72,6 +72,8 @@ struct ChatUstcLogin {
   private controller: webview.WebviewController = new webview.WebviewController();
   private bridge: UstcBridge = new UstcBridge();
   private pendingId: string = '';
+  private pendingKey: string = '';
+  private importing: boolean = false;
   private disposed: boolean = false;
   private haveTriedLogin: boolean = false;
   private manual: boolean = false;
@@ -88,6 +90,8 @@ struct ChatUstcLogin {
   @State private rows: UstcKeyRow[] = [];
   @State private choosing: boolean = false;
   @State private syncing: boolean = false;
+  @State private models: string[] = [];
+  @State private picked: string[] = [];
   @State private guideShown: boolean = true;
   @State private promptShown: boolean = false;
   @State private promptText: string = '';
@@ -169,7 +173,7 @@ struct ChatUstcLogin {
   }
 
   private receiveKeys(text: string): void {
-    if (this.disposed || this.syncing || !this.onConsole()) return;
+    if (this.disposed || this.syncing || this.models.length || !this.onConsole()) return;
     const manual: boolean = this.manual;
     this.manual = false;
     const payload = parseKeyPayload(text);
@@ -189,7 +193,6 @@ struct ChatUstcLogin {
   private choose(row: UstcKeyRow): void {
     if (this.syncing) return;
     this.promptShown = false;
-    this.choosing = false;
     this.syncing = true;
     this.pendingId = row.id;
     try {
@@ -201,7 +204,7 @@ struct ChatUstcLogin {
 
   private fail(message: string): void {
     this.syncing = false;
-    this.error(message);
+    this.toast(message);
   }
 
   private async receiveDelivery(text: string): Promise<void> {
@@ -217,18 +220,44 @@ struct ChatUstcLogin {
     }
     try {
       const models = await ustcChatModels(delivery.key, delivery.modes);
+      if (this.disposed || !this.syncing) return;
       if (!models.length) {
         this.fail('这把 Key 没有授权任何对话模型');
         return;
       }
-      const items: Provider[] = models.map((model: string) => builtinProvider(model));
-      await chatProviders.syncBuiltin(items, delivery.key);
-      if (this.disposed) return;
+      this.pendingKey = delivery.key;
+      this.models = models;
+      this.picked = models.slice();
       this.syncing = false;
-      this.getUIContext().getPromptAction().showToast({ message: '已同步 ' + items.length + ' 个内置提供商' });
-      this.pathStack.pop();
     } catch (error) {
       this.fail((error as Error).message || '同步失败，请重试');
+    }
+  }
+
+  private toggle(model: string): void {
+    if (this.importing) return;
+    const next: string[] = [];
+    for (const item of this.models) {
+      if (item === model ? !this.picked.includes(item) : this.picked.includes(item)) next.push(item);
+    }
+    this.picked = next;
+  }
+
+  private async importPicked(): Promise<void> {
+    if (this.importing || !this.picked.length) return;
+    this.importing = true;
+    try {
+      const items: Provider[] = this.picked.map((model: string) => builtinProvider(model));
+      await chatProviders.addBuiltin(items, this.pendingKey);
+      if (this.disposed) return;
+      this.choosing = false;
+      this.toast('已添加 ' + items.length + ' 个内置提供商');
+      // 无参 pop() 不会触发父页 pushPath 的 onPop，模型列表就刷不出来
+      this.pathStack.pop(items.length);
+    } catch (error) {
+      this.toast((error as Error).message || '添加失败，请重试');
+    } finally {
+      this.importing = false;
     }
   }
 
@@ -278,32 +307,93 @@ struct ChatUstcLogin {
   @Builder
   keySheet() {
     Column({ space: 12 }) {
-      ForEach(this.rows, (row: UstcKeyRow) => {
-        Column({ space: 5 }) {
-          Text(row.name || '未命名 Key')
-            .fontSize(17)
-            .fontWeight(FontWeight.Medium)
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text(keyStateLabel(row))
+      if (this.models.length) {
+        this.modelPicker()
+      } else if (this.syncing) {
+        Row({ space: 8 }) {
+          LoadingProgress()
+            .width(24)
+            .height(24)
+            .color(chatAccent())
+          Text('正在读取 Key 并获取模型…')
             .fontSize(14)
-            .fontColor($r('app.color.transparent_text'))
         }
-        .alignItems(HorizontalAlign.Start)
         .width('100%')
         .padding(16)
-        .borderRadius(20)
-        .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
-        .backgroundBlurStyle(BackgroundImage.blurLevel)
-        .clip(true)
-        .opacity(usableKey(row) ? 1 : 0.5)
-        .enabled(usableKey(row))
-        .onClick(() => this.choose(row))
-      }, (row: UstcKeyRow) => row.id + row.status + row.state + (row.reveal ? '1' : '0'))
+      } else {
+        ForEach(this.rows, (row: UstcKeyRow) => {
+          Column({ space: 5 }) {
+            Text(row.name || '未命名 Key')
+              .fontSize(17)
+              .fontWeight(FontWeight.Medium)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(keyStateLabel(row))
+              .fontSize(14)
+              .fontColor($r('app.color.transparent_text'))
+          }
+          .alignItems(HorizontalAlign.Start)
+          .width('100%')
+          .padding(16)
+          .borderRadius(20)
+          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+          .backgroundBlurStyle(BackgroundImage.blurLevel)
+          .clip(true)
+          .opacity(usableKey(row) ? 1 : 0.5)
+          .enabled(usableKey(row))
+          .onClick(() => this.choose(row))
+        }, (row: UstcKeyRow) => row.id + row.status + row.state + (row.reveal ? '1' : '0'))
+      }
     }
     .alignItems(HorizontalAlign.Start)
     .width('100%')
+    .height('100%')
     .padding({ top: 8, left: 12, right: 12, bottom: 24 })
+  }
+
+  @Builder
+  modelPicker() {
+    Text('已选 ' + this.picked.length + ' / ' + this.models.length + ' 个模型')
+      .fontSize(14)
+      .fontColor($r('app.color.transparent_text'))
+    Scroll() {
+      Column({ space: 12 }) {
+        ForEach(this.models, (model: string) => {
+          Row({ space: 12 }) {
+            Checkbox()
+              .shape(CheckBoxShape.ROUNDED_SQUARE)
+              .select(this.picked.includes(model))
+              .selectedColor(chatAccent())
+              .hitTestBehavior(HitTestMode.None)
+            Text(model)
+              .fontSize(17)
+              .fontWeight(FontWeight.Medium)
+              .layoutWeight(1)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .width('100%')
+          .padding(16)
+          .borderRadius(20)
+          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+          .backgroundBlurStyle(BackgroundImage.blurLevel)
+          .clip(true)
+          .onClick(() => this.toggle(model))
+        }, (model: string) => model)
+      }
+      .width('100%')
+    }
+    .fadingEdge(true)
+    .width('100%')
+    .layoutWeight(1)
+    .align(Alignment.Top)
+    .scrollBar(BarState.Auto)
+    .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
+    Button(this.picked.length ? `添加 ${this.picked.length} 个模型` : '请至少选择一个模型')
+      .backgroundColor(chatAccent())
+      .fontColor(onChatAccent())
+      .enabled(this.picked.length > 0)
+      .onClick(() => this.importPicked())
   }
 
   build() {
@@ -319,18 +409,6 @@ struct ChatUstcLogin {
           },
           onTipClick: () => this.promptShown = false
         })
-        if (this.syncing) {
-          Row({ space: 8 }) {
-            LoadingProgress()
-              .width(24)
-              .height(24)
-              .color(chatAccent())
-            Text('正在读取 Key 并同步模型…')
-              .fontSize(14)
-          }
-          .width('100%')
-          .padding({ left: 16, right: 16 })
-        }
         Stack({ alignContent: Alignment.Bottom }) {
           Web({ src: USTC_CONSOLE_KEYS_URL, controller: this.controller })
             .javaScriptProxy({
@@ -366,10 +444,17 @@ struct ChatUstcLogin {
       .width('100%')
       .height('100%')
       .bindSheet($$this.choosing, this.keySheet(), {
-        title: { title: '选择一个 API Key', subtitle: '获取成功啦！' },
-        height: SheetSize.MEDIUM,
+        title: this.models.length ? { title: '选择要添加的模型', subtitle: '默认全选，可取消不需要的模型' } :
+          { title: '选择一个 API Key', subtitle: '获取成功啦！' },
+        height: SheetSize.LARGE,
         preferType: SheetType.SIDE,
-        showClose: true
+        showClose: true,
+        onDisappear: () => {
+          this.models = [];
+          this.picked = [];
+          this.pendingKey = '';
+          this.syncing = false;
+        }
       })
     }
     .title('USTC 大模型平台', {

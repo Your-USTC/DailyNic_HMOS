@@ -96,8 +96,8 @@ class ProviderStore {
     await db.executeSql('UPDATE providers SET active = (id = ?)', [id]);
   }
 
-  /** 用同一把平台密钥重写内置提供商：新增缺失的模型、删除不再授权的模型，保留每条已调过的设置 */
-  async syncBuiltin(items: Provider[], key: string): Promise<void> {
+  /** 只新增或更新本次勾选的内置提供商：已有条目保留调过的设置，未勾选的保持原样 */
+  async addBuiltin(items: Provider[], key: string): Promise<void> {
     if (!key.trim()) throw new Error('Missing API key');
     const db = await this.database();
     const previous: Map<string, Provider> = new Map<string, Provider>();
@@ -110,10 +110,6 @@ class ProviderStore {
       }
     } finally {
       rows.close();
-    }
-    const keep: string[] = items.map((item: Provider) => item.id);
-    for (const id of Array.from(previous.keys())) {
-      if (!keep.includes(id)) await db.delete(new relationalStore.RdbPredicates('providers').equalTo('id', id));
     }
     for (const item of items) {
       const old = previous.get(item.id);

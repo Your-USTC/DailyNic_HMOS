@@ -49,8 +49,23 @@ class GlideFrame extends FrameCallback {
   }
 }
 
+export class ImageViewerController {
+  close?: () => void;
+
+  onWillDismiss(action: DismissContentCoverAction): void {
+    if (this.close) {
+      this.close();
+    } else {
+      action.dismiss();
+    }
+  }
+}
+
 @Component
 export default struct ImageViewer {
+  @Require controller: ImageViewerController;
+  @State private viewerOpacity: number = 0;
+  private closing: boolean = false;
   @Require onClose: () => void;
   uris: string[] = [];
   startIndex: number = 0;
@@ -87,9 +102,26 @@ export default struct ImageViewer {
 
   aboutToAppear(): void {
     this.current = this.startIndex;
+    this.controller.close = () => this.fadeOut();
+  }
+
+  private fadeOut(): void {
+    if (this.closing) {
+      return;
+    }
+    this.closing = true;
+    this.glide = undefined;
+    this.getUIContext().animateTo({
+      duration: 200,
+      curve: Curve.Friction,
+      onFinish: () => this.onClose()
+    }, () => {
+      this.viewerOpacity = 0;
+    });
   }
 
   aboutToDisappear(): void {
+    this.controller.close = undefined;
     this.detailsRequest++;
     this.glide = undefined;
     this.endPaging();
@@ -221,7 +253,7 @@ export default struct ImageViewer {
       this.fingers = 0;
       this.locked = this.zoom > 1;
       if (swipe >= SWIPE_THRESHOLD) {
-        this.onClose();
+        this.fadeOut();
         return;
       }
       this.rebound();
@@ -458,7 +490,7 @@ export default struct ImageViewer {
         .width(44).height(44)
         .backgroundColor('#99000000')
         .accessibilityText('关闭预览')
-        .onClick(() => this.onClose())
+        .onClick(() => this.fadeOut())
         .margin({ right: 52 })
         Blank()
         if (this.uris.length > 1) {
@@ -485,6 +517,15 @@ export default struct ImageViewer {
     .width('100%').height('100%')
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .backgroundColor(`rgba(0, 0, 0, ${1 - this.dismissProgress()})`)
+    .opacity(this.viewerOpacity)
+    .enabled(!this.closing)
+    .onAppear(() => {
+      if (!this.closing) {
+        this.getUIContext().animateTo({ duration: 200, curve: Curve.Friction }, () => {
+          this.viewerOpacity = 1;
+        });
+      }
+    })
     .bindSheet($$this.showDetails, this.detailsSheet(), {
       title: { title: '图片详情' },
       detents: [SheetSize.FIT_CONTENT],

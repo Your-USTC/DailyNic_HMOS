@@ -40,6 +40,8 @@ const PLUS_MINUS = new FormulaKey('±', '\\pm ', '两侧放数值或式子');
 const NOT_EQUAL = new FormulaKey('≠', '\\ne ', '两边不相等');
 
 export const FORMAT_SECTION = new FormulaSection('格式', 4, [
+  new FormulaKey('公式', '', '插入一对公式定界符，已处于公式内时等于滚木'),
+  new FormulaKey('\\', '\\', '反斜杠，接着键入命令名，如 alpha'),
   new FormulaKey('加粗', '\\boldsymbol{|x|}', '加粗文字或数学符号', '**|文字|**'),
   new FormulaKey('斜体', '\\mathit{|x|}', '将文字或变量设为斜体', '*|文字|*'),
   new FormulaKey('删除线', '\\cancel{|x|}', '划去文字，公式中用斜线消去', '~~|文字|~~'),
@@ -47,13 +49,19 @@ export const FORMAT_SECTION = new FormulaSection('格式', 4, [
   new FormulaKey('下划线', '\\underline{|x|}', '在公式下方画线'),
   new FormulaKey('上划线', '\\overline{|x|}', '在公式上方画线'),
   new FormulaKey('方框', '\\boxed{|x|}', '用方框突出公式'),
-  new FormulaKey('正体', '\\mathrm{|x|}', '将公式中的字母设为正体')
+  new FormulaKey('正体', '\\mathrm{|x|}', '将公式中的字母设为正体'),
+  new FormulaKey('文字', '\\text{|x|}', 'x 改为按普通文字显示的内容'),
+  new FormulaKey('空格', '\\quad ', '插入一个较宽的空格')
 ]);
 
 export const FORMULA_SECTIONS: FormulaSection[] = [
   new FormulaSection('常用', 4, [
     FRACTION, ROOT, SQUARE, POWER, SUBSCRIPT, SUM, INTEGRAL, LIMIT,
-    PI, INFINITY, PLUS_MINUS, NOT_EQUAL
+    PI, INFINITY, PLUS_MINUS, NOT_EQUAL,
+    new FormulaKey('⋯', '\\cdots ', '省略号，用于数列或连续运算'),
+    new FormulaKey('…', '\\ldots ', '行内省略号，用于文字或下标'),
+    new FormulaKey('⋮', '\\vdots ', '竖省略号，用于矩阵或行列式'),
+    new FormulaKey('⋱', '\\ddots ', '斜省略号，用于矩阵对角线')
   ]),
   FORMAT_SECTION,
   new FormulaSection('结构', 4, [
@@ -68,7 +76,12 @@ export const FORMULA_SECTIONS: FormulaSection[] = [
     new FormulaKey('⌊x⌋', '\\lfloor |x| \\rfloor', 'x 改取整内的式'),
     new FormulaKey('⌈x⌉', '\\lceil |x| \\rceil', 'x 改取整内的式'),
     new FormulaKey('组合', '\\binom{|n|}{|k|}', 'n 改总数，k 改选取数'),
-    new FormulaKey('分段', '\\begin{cases}|x| & |x\\ge 0| \\\\ |-x| & |x<0|\\end{cases}', '按行填写两段的表达式和条件')
+    new FormulaKey('分段', '\\begin{cases}|x| & |x\\ge 0| \\\\ |-x| & |x<0|\\end{cases}', '按行填写两段的表达式和条件'),
+    new FormulaKey('[ ]', '\\left[ |x| \\right]', 'x 改方括号内的式'),
+    new FormulaKey('{ }', '\\left\\{ |x| \\right\\}', 'x 改花括号内的式'),
+    new FormulaKey('大分数', '\\dfrac{|a|}{|b|}', 'a 改分子，b 改分母，行内也按大分数显示'),
+    new FormulaKey('上括', '\\overbrace{|x|}', 'x 改被括住的式子'),
+    new FormulaKey('下括', '\\underbrace{|x|}', 'x 改被括住的式子')
   ]),
   new FormulaSection('代数', 4, [
     SUM,
@@ -78,7 +91,10 @@ export const FORMULA_SECTIONS: FormulaSection[] = [
     new FormulaKey('向量', '\\vec{|v|}', 'v 改向量名'),
     new FormulaKey('x̂', '\\hat{|x|}', 'x 改带帽变量'),
     new FormulaKey('x̄', '\\bar{|x|}', 'x 改平均值或共轭量'),
-    new FormulaKey('ẋ', '\\dot{|x|}', 'x 改对时间求导的量')
+    new FormulaKey('ẋ', '\\dot{|x|}', 'x 改对时间求导的量'),
+    new FormulaKey('x̃', '\\tilde{|x|}', 'x 改带波浪号的变量'),
+    new FormulaKey('ẍ', '\\ddot{|x|}', 'x 改二阶导的变量'),
+    new FormulaKey('AB→', '\\overrightarrow{|AB|}', 'AB 改向量两端的字母')
   ]),
   new FormulaSection('微积分', 4, [
     LIMIT,
@@ -99,7 +115,18 @@ export const FORMULA_SECTIONS: FormulaSection[] = [
     new FormulaKey('tan⁻¹', '\\arctan(|x|)', '填写反正切的自变量'),
     new FormulaKey('ln', '\\ln(|x|)', '填写自然对数的真数'),
     new FormulaKey('log', '\\log_{|a|}(|x|)', 'a 改底数，x 改真数'),
-    new FormulaKey('eˣ', 'e^{|x|}', 'x 改指数')
+    new FormulaKey('eˣ', 'e^{|x|}', 'x 改指数'),
+    new FormulaKey('sinh', '\\sinh(|x|)', '填写双曲正弦的自变量'),
+    new FormulaKey('cosh', '\\cosh(|x|)', '填写双曲余弦的自变量'),
+    new FormulaKey('tanh', '\\tanh(|x|)', '填写双曲正切的自变量'),
+    new FormulaKey('sec', '\\sec(|x|)', '填写正割的自变量'),
+    new FormulaKey('csc', '\\csc(|x|)', '填写余割的自变量'),
+    new FormulaKey('cot', '\\cot(|x|)', '填写余切的自变量'),
+    new FormulaKey('exp', '\\exp(|x|)', '填写指数函数的自变量'),
+    new FormulaKey('max', '\\max(|x|)', '填写取最大值的式子'),
+    new FormulaKey('min', '\\min(|x|)', '填写取最小值的式子'),
+    new FormulaKey('arg', '\\arg(|x|)', '填写辐角的自变量'),
+    new FormulaKey('deg', '\\deg(|x|)', '填写角度值')
   ]),
   new FormulaSection('运算关系', 6, [
     PLUS_MINUS,
@@ -215,6 +242,14 @@ export function formulaAt(text: string, start: number, end: number): FormulaBoun
       if ((from <= start && end <= match.index) ||
         (start === from - close.length && end === tokens.lastIndex)) {
         return { start: from, end: match.index, after: tokens.lastIndex };
+      }
+      close = '';
+    } else if (close && token === '\\\\' && text.startsWith(close, match.index + 1)) {
+      // A lone backslash right before the closing delimiter must not swallow it.
+      const index = match.index + 1;
+      if ((from <= start && end <= index) ||
+        (start === from - close.length && end === index + close.length)) {
+        return { start: from, end: index, after: index + close.length };
       }
       close = '';
     } else if (token === '\n' && (close === '$' || close === '\\)')) {

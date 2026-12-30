@@ -17,7 +17,7 @@ import { fileUri } from '@kit.CoreFileKit';
 import {
   SegmentButton, SegmentButtonOptions, SegmentButtonItemTuple, SymbolGlyphModifier
 } from '@kit.ArkUI';
-import ImageViewer from '../view/ImageViewer';
+import ImageViewer, { ImageViewerController } from '../view/ImageViewer';
 
 /** 提交渠道显示名，下标与 SubmitChannel 枚举值对应 */
 const CHANNEL_NAMES: string[] = ['BB系统', 'QQ', '邮箱', '线上', '线下'];
@@ -66,6 +66,7 @@ struct TodoPage {
   pathStack: NavPathStack = new NavPathStack();
   msgDialogController?: CustomDialogController;
   @State private showViewer: boolean = false;
+  private viewerController: ImageViewerController = new ImageViewerController();
   private viewerUris: string[] = [];
   private viewerIndex: number = 0;
 
@@ -79,6 +80,7 @@ struct TodoPage {
   imageViewer() {
     Stack() {
       ImageViewer({
+        controller: this.viewerController,
         uris: this.viewerUris,
         startIndex: this.viewerIndex,
         onClose: () => {
@@ -86,8 +88,7 @@ struct TodoPage {
         }
       })
     }
-    .width('100%')
-    .height('100%')
+    .width('100%').height('100%')
   }
 
   private autoSyncListener: ((sourceId: string) => void) | null = null;
@@ -1414,7 +1415,8 @@ struct TodoPage {
     }
     // 预览绑定到页面，避免与内容 Column 上的编辑半模态共用挂载节点。
     .bindContentCover($$this.showViewer, this.imageViewer(), {
-      modalTransition: ModalTransition.ALPHA,
+      modalTransition: ModalTransition.NONE,
+      onWillDismiss: (action: DismissContentCoverAction) => this.viewerController.onWillDismiss(action),
       backgroundColor: Color.Transparent,
       enableSafeArea: true
     })

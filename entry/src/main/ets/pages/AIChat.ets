@@ -2,7 +2,7 @@ import BackgroundImage, { presetColor } from '../utils/BgImageManager';
 import { chatAccent, chatInk, onChatAccent } from '../view/ChatTheme';
 import { enabledTools } from '../ai_tools/Registry';
 import { discardFiles, FILE_LIMIT, pickFiles } from '../utils/ChatFiles';
-import ImageViewer from '../view/ImageViewer';
+import ImageViewer, { ImageViewerController } from '../view/ImageViewer';
 import { ChatImage, discardImages, IMAGE_LIMIT, imageUri, pickImages } from '../utils/ChatImages';
 import { formulaIcons } from '../utils/FormulaIcons';
 import RenameDialog from '../view/RenameDialog';
@@ -70,6 +70,7 @@ struct AIChat {
   @State private files: ChatFile[] = [];
   @State private picking: boolean = false;
   @State private showViewer: boolean = false;
+  private viewerController: ImageViewerController = new ImageViewerController();
   private viewerUris: string[] = [];
   private viewerIndex: number = 0;
   private draftVersion: number = 0;
@@ -121,11 +122,13 @@ struct AIChat {
   imageViewer() {
     Stack() {
       ImageViewer({
+        controller: this.viewerController,
         uris: this.viewerUris, startIndex: this.viewerIndex, onClose: () => {
           this.showViewer = false;
         }
       })
     }
+    .width('100%').height('100%')
   }
 
   @Builder
@@ -745,7 +748,7 @@ struct AIChat {
                   }
                 }
                 .width('100%').height(KEY_HEIGHT).padding(0).borderRadius(10)
-                .backgroundColor($r('app.color.grid_background'))
+                .backgroundColor($r('app.color.normal_background'))
                 .accessibilityText(key.label + '，' + key.hint)
                 .focusOnTouch(false)
                 .onClick(() => this.addFormula(key))
@@ -763,7 +766,7 @@ struct AIChat {
         Text(this.hintText || (this.activeSection() === FORMAT_SECTION ?
           '首行可用于文字和公式，次行用于公式' : '高亮部分可编辑，选中文字后可套用模板'))
           .fontSize(12).fontColor(chatInk())
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
         if (this.fields.length || formulaAt(this.draft, this.selectionStart, this.selectionEnd)) {
           Button(this.fields.length ? '下一项' : '移出公式')
@@ -776,17 +779,16 @@ struct AIChat {
       .width('100%').height(30)
     }
     .width('100%').enabled(!this.saving)
-    .padding(BackgroundImage.showImage ? 8 : 0)
+    .padding(8)
     .borderRadius(20)
-    .backgroundColor(BackgroundImage.showImage && BackgroundImage.blurLevel === undefined ?
-      $r('app.color.normal_background') : Color.Transparent)
+    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
     .clip(true)
   }
 
   build() {
     NavDestination() {
-      Column({ space: 10 }) {
+      Column({ space: 6 }) {
         Stack() {
           Web({ src: $rawfile('chat/index.html'), controller: this.controller })
             .width('100%').height('100%').borderRadius({ bottomLeft: 18, bottomRight: 18})
@@ -839,6 +841,7 @@ struct AIChat {
             .maxLines(4)
             .width('100%')
             .fontSize(16)
+            .borderRadius(0).padding(9)
             .backgroundColor(Color.Transparent)
             .onEditChange((editing: boolean) => {
               this.editing = editing;
@@ -857,7 +860,7 @@ struct AIChat {
               this.draft = value;
               if (this.formulaMode) this.preview();
             })
-          Row({ space: 8 }) {
+          Row({ space: 4 }) {
             Button({ type: ButtonType.Circle }) {
               Image($r('app.media.fx'))
                 .width(23.5)
@@ -873,7 +876,7 @@ struct AIChat {
               .focusOnTouch(false)
               .onClick(() => this.toggleFormula())
             Button({ type: ButtonType.Circle }) {
-              Image($r('app.media.add'))
+              Image($r('app.media.paperclip'))
                 .fillColor(chatInk())
                 .width(22)
                 .height(22)
@@ -887,11 +890,11 @@ struct AIChat {
               .bindMenu(this.attachMenu())
             Text(this.provider ? this.provider.name : '请先选择模型提供商')
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-              .fontSize(12).fontColor(this.provider ? $r('app.color.transparent_text') : $r('app.color.red'))
+              .fontSize(13).fontColor(this.provider ? $r('app.color.normal_text') : $r('app.color.red'))
               .layoutWeight(1)
               .enabled(!this.saving)
               .onClick(() => this.pathStack.pushPath({ name: 'ChatProviders' }))
-            Button(this.asking ? '停止生成' : '发送')
+            Button(this.asking ? '停止' : '发送')
               .height(40)
               .fontSize(15)
               .fontColor(onChatAccent())
@@ -920,7 +923,8 @@ struct AIChat {
       backgroundColor: BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : undefined
     })
     .bindContentCover($$this.showViewer, this.imageViewer(), {
-      modalTransition: ModalTransition.ALPHA, backgroundColor: Color.Transparent, enableSafeArea: true
+      onWillDismiss: (action: DismissContentCoverAction) => this.viewerController.onWillDismiss(action),
+      modalTransition: ModalTransition.NONE, backgroundColor: Color.Transparent, enableSafeArea: true
     })
     .onBackPressed(() => {
       if (!this.formulaMode) return false;

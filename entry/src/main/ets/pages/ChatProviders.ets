@@ -230,7 +230,7 @@ struct ChatProviders {
       Row({ space: 5 }) {
         Text(isBuiltin(this.original) ? '内置提供商' : (this.original.id ? '编辑提供商' : '添加提供商'))
           .fontSize(24).fontWeight(FontWeight.Bold).layoutWeight(1).margin({ left: 8 })
-        if (this.original.id && !isBuiltin(this.original)) {
+        if (this.original.id) {
           this.actionButton($r('app.media.trash_red'), '删除提供商', () => this.remove(this.original))
         }
         this.actionButton($r('app.media.close'), '取消', () => {
@@ -369,11 +369,6 @@ struct ChatProviders {
       }
       .layoutWeight(1)
       .padding({ top: 14, bottom: 14 })
-      .stateStyles({
-        normal: { .backgroundColor(Color.Transparent) },
-        clicked: { .backgroundColor($r('app.color.press_background')) }
-      })
-      .onClick(() => this.selectProvider(item))
       this.actionButton($r('app.media.edit'), '编辑' + item.name, () => this.edit(item))
     }
     .width('100%')
@@ -382,15 +377,14 @@ struct ChatProviders {
     .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
     .clip(true)
+    .onClick(() => this.selectProvider(item))
+    .stateStyles({ clicked: { .backgroundColor($r('app.color.press_background')) } })
   }
 
   build() {
     NavDestination() {
       Scroll() {
         Column({ space: 12 }) {
-          Text('点按提供商即可切换，对所有对话生效。发送时，提供商将收到当前问题、人设提示词和本次对话的历史消息，默认包括切换前的全部问答。可为每个提供商单独限制历史轮数。请仅使用可信服务。')
-            .fontSize(14).fontColor($r('app.color.transparent_text'))
-            .margin({ left: 8, right: 8 })
           Column({ space: 8 }) {
             Text('USTC 大模型公共服务平台').fontSize(17).fontWeight(FontWeight.Medium)
             Text('内置提供商：接口地址固定，登录 llm.ustc.edu.cn 后自动获取 API Key 和这把 Key 授权的对话模型。')
@@ -429,7 +423,7 @@ struct ChatProviders {
         }
       })
     }
-    .title('模型提供商', {
+    .title({ main: '模型提供商', sub: '点按提供商即可切换，对所有对话生效' }, {
       backgroundBlurStyle: BackgroundImage.blurLevel,
       backgroundColor: BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : undefined
     })
