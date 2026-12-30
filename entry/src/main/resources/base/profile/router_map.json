@@ -139,6 +139,11 @@
       "name": "ChatProviders",
       "pageSourceFile": "src/main/ets/pages/ChatProviders.ets",
       "buildFunction": "ChatProvidersBuilder"
+    },
+    {
+      "name": "ChatUstcLogin",
+      "pageSourceFile": "src/main/ets/pages/ChatUstcLogin.ets",
+      "buildFunction": "ChatUstcLoginBuilder"
     }
   ]
 }

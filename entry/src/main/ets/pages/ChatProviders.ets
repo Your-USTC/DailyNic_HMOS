@@ -3,6 +3,7 @@ import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { chatProviders } from '../utils/ChatProviders';
 import BackgroundImage from '../utils/BgImageManager';
 import { chatEndpoint, contextLabel, Provider, ThinkingMode } from '../utils/ChatProtocol';
+import { isBuiltin } from '../utils/UstcPlatform';
 
 @Builder
 export function ChatProvidersBuilder(name: string, param?: string) {
@@ -81,7 +82,7 @@ struct ChatProviders {
     this.busy = true;
     this.resetKey();
     try {
-      if (item.id) {
+      if (item.id && !isBuiltin(item)) {
         this.apiKey = await chatProviders.credential(item, false);
         if (!this.apiKey) throw new Error('Missing credential');
         this.prefilled = true;
@@ -149,6 +150,13 @@ struct ChatProviders {
       this.error = '上下文轮数请填写非负整数或留空';
       return;
     }
+    if (isBuiltin(this.original)) {
+      const builtin: Provider = { id: this.original.id, name: this.original.name, endpoint: this.original.endpoint,
+        model: this.original.model, contextTurns: Number(turns), thinkingMode: this.thinkingMode,
+        multimodal: this.multimodal };
+      this.refresh(() => chatProviders.updateBuiltin(builtin));
+      return;
+    }
     if (this.thinkingMode === ThinkingMode.Unset) {
       this.error = '请选择思考模式';
       return;
@@ -196,6 +204,13 @@ struct ChatProviders {
     }
   }
 
+  private openUstc(): void {
+    if (this.busy) return;
+    this.pathStack.pushPath({ name: 'ChatUstcLogin', onPop: () => {
+      this.refresh();
+    } });
+  }
+
   @Builder
   actionButton(icon: Resource, label: string, action: () => void, isEnabled: () => boolean = () => true) {
     Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
@@ -212,9 +227,9 @@ struct ChatProviders {
   editorSheet() {
     Column() {
       Row({ space: 5 }) {
-        Text(this.original.id ? '编辑提供商' : '添加提供商')
+        Text(isBuiltin(this.original) ? '内置提供商' : (this.original.id ? '编辑提供商' : '添加提供商'))
           .fontSize(24).fontWeight(FontWeight.Bold).layoutWeight(1).margin({ left: 8 })
-        if (this.original.id) {
+        if (this.original.id && !isBuiltin(this.original)) {
           this.actionButton($r('app.media.trash_red'), '删除提供商', () => this.remove(this.original))
         }
         this.actionButton($r('app.media.close'), '取消', () => {
@@ -222,7 +237,7 @@ struct ChatProviders {
         })
         this.actionButton(this.original.id ? $r('app.media.save') : $r('app.media.checkmark'),
           '保存提供商', () => this.save(),
-          () => !!this.label.trim() && !!this.address.trim() && !!this.model.trim() && !!this.apiKey.trim())
+          () => isBuiltin(this.original) || (!!this.label.trim() && !!this.address.trim() && !!this.model.trim() && !!this.apiKey.trim()))
       }
       .width('100%')
       .margin({ bottom: 10 })
@@ -239,21 +254,32 @@ struct ChatProviders {
   editor() {
     Scroll() {
       Column({ space: 12 }) {
-        Text('名称')
-        TextInput({ text: this.label, placeholder: '例如 DeepSeek' }).maxLength(40)
-          .onChange((value: string) => this.label = value)
-        Text('接口地址（OpenAI 兼容）')
-        TextInput({ text: this.address, placeholder: 'https://api.example.com/v1/chat/completions' })
-          .onChange((value: string) => {
-            this.address = value;
-            if (this.prefilled && chatEndpoint(value) !== this.original.endpoint) {
-              this.resetKey();
-              this.error = '更改地址后请重新输入 API Key';
-            }
-          })
-        Text('模型 ID')
-        TextInput({ text: this.model, placeholder: '填写提供商指定的模型 ID' })
-          .onChange((value: string) => this.model = value)
+        if (isBuiltin(this.original)) {
+          Text('名称')
+          Text(this.original.name)
+          Text('接口地址（OpenAI 兼容）')
+          Text(this.original.endpoint)
+          Text('模型 ID')
+          Text(this.original.model)
+          Text('内置提供商的名称、接口地址、模型和 API Key 由平台登录自动写入，不能手动修改。')
+            .fontSize(13).fontColor($r('app.color.transparent_text'))
+        } else {
+          Text('名称')
+          TextInput({ text: this.label, placeholder: '例如 DeepSeek' }).maxLength(40)
+            .onChange((value: string) => this.label = value)
+          Text('接口地址（OpenAI 兼容）')
+          TextInput({ text: this.address, placeholder: 'https://api.example.com/v1/chat/completions' })
+            .onChange((value: string) => {
+              this.address = value;
+              if (this.prefilled && chatEndpoint(value) !== this.original.endpoint) {
+                this.resetKey();
+                this.error = '更改地址后请重新输入 API Key';
+              }
+            })
+          Text('模型 ID')
+          TextInput({ text: this.model, placeholder: '填写提供商指定的模型 ID' })
+            .onChange((value: string) => this.model = value)
+        }
         Row() {
           Text('多模态（图片输入）').layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.multimodal })
@@ -289,21 +315,23 @@ struct ChatProviders {
           .onChange((value: string) => this.contextTurns = value)
         Text('留空或填 0 发送全部历史。填写正整数只发送最近相应轮数，每轮包含一次提问和回答。')
           .fontSize(13).fontColor($r('app.color.transparent_text'))
-        Text('API Key')
-        Row({ space: 3 }) {
-          TextInput({ text: this.apiKey, placeholder: '仅在本机加密保存' })
-            .type(InputType.Password).showPasswordIcon(false).showPassword(this.visibleKey)
-            .enableAutoFill(false).layoutWeight(1)
-            .onChange((value: string) => {
-              this.apiKey = value;
-              this.error = '';
-            })
-          Button({ buttonStyle: ButtonStyleMode.NORMAL, type: ButtonType.Circle }) {
-            Image(this.visibleKey ? $r('app.media.eye') : $r('app.media.eye_slash')).height(27)
+        if (!isBuiltin(this.original)) {
+          Text('API Key')
+          Row({ space: 3 }) {
+            TextInput({ text: this.apiKey, placeholder: '仅在本机加密保存' })
+              .type(InputType.Password).showPasswordIcon(false).showPassword(this.visibleKey)
+              .enableAutoFill(false).layoutWeight(1)
+              .onChange((value: string) => {
+                this.apiKey = value;
+                this.error = '';
+              })
+            Button({ buttonStyle: ButtonStyleMode.NORMAL, type: ButtonType.Circle }) {
+              Image(this.visibleKey ? $r('app.media.eye') : $r('app.media.eye_slash')).height(27)
+            }
+            .width(40).height(40).enabled(!this.authenticating && !!this.apiKey)
+            .accessibilityText(this.visibleKey ? '隐藏 API Key' : '查看 API Key')
+            .onClick(() => this.toggleKey())
           }
-          .width(40).height(40).enabled(!this.authenticating && !!this.apiKey)
-          .accessibilityText(this.visibleKey ? '隐藏 API Key' : '查看 API Key')
-          .onClick(() => this.toggleKey())
         }
         if (this.error) {
           Text(this.error).fontSize(14).fontColor($r('app.color.red'))
@@ -324,7 +352,7 @@ struct ChatProviders {
     Row({ space: 8 }) {
       Row({ space: 12 }) {
         Column({ space: 5 }) {
-          Text(item.name).fontSize(17).fontWeight(FontWeight.Medium)
+          Text(item.name + (isBuiltin(item) ? '（内置）' : '')).fontSize(17).fontWeight(FontWeight.Medium)
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           Text(item.model + (item.multimodal ? ' · 多模态' : '') + ' · ' + contextLabel(item.contextTurns))
             .fontSize(14).fontColor($r('app.color.transparent_text'))
@@ -355,6 +383,18 @@ struct ChatProviders {
           Text('点按提供商即可切换，对所有对话生效。发送时，提供商将收到当前问题、人设提示词和本次对话的历史消息，默认包括切换前的全部问答。可为每个提供商单独限制历史轮数。请仅使用可信服务。')
             .fontSize(14).fontColor($r('app.color.transparent_text'))
             .margin({ left: 8, right: 8 })
+          Column({ space: 8 }) {
+            Text('USTC 大模型公共服务平台').fontSize(17).fontWeight(FontWeight.Medium)
+            Text('内置提供商：接口地址固定，登录 llm.ustc.edu.cn 后自动获取 API Key 和这把 Key 授权的对话模型。')
+              .fontSize(13).fontColor($r('app.color.transparent_text'))
+            Button('登录获取 Key 与模型')
+              .onClick(() => this.openUstc())
+          }
+          .alignItems(HorizontalAlign.Start)
+          .width('100%')
+          .padding(16)
+          .borderRadius(16)
+          .backgroundColor($r('app.color.grid_background'))
           ForEach(this.items, (item: Provider) => {
             this.providerRow(item)
           }, (item: Provider) => JSON.stringify(item))

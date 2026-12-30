@@ -8,6 +8,7 @@ import { readPdfPage } from './ChatPdf';
 import { ChatFile, ChatTurn } from './AIChatStore';
 import { ChatImage, imageUrls } from './ChatImages';
 import { userContent, withFiles, Message, ChatStream, chatBody, chatEndpoint, ChatReply, Provider, ThinkingMode } from './ChatProtocol';
+import { USTC_ID_PREFIX } from './UstcPlatform';
 
 export interface ProviderList {
   items: Provider[];
@@ -93,6 +94,60 @@ class ProviderStore {
   async select(id: string): Promise<void> {
     const db = await this.database();
     await db.executeSql('UPDATE providers SET active = (id = ?)', [id]);
+  }
+
+  /** 用同一把平台密钥重写内置提供商：新增缺失的模型、删除不再授权的模型，保留每条已调过的设置 */
+  async syncBuiltin(items: Provider[], key: string): Promise<void> {
+    if (!key.trim()) throw new Error('Missing API key');
+    const db = await this.database();
+    const previous: Map<string, Provider> = new Map<string, Provider>();
+    const rows = await db.querySql('SELECT id, context_turns, thinking_mode, multimodal FROM providers WHERE id LIKE ?',
+      [USTC_ID_PREFIX + '%']);
+    try {
+      while (rows.goToNextRow()) {
+        previous.set(rows.getString(0), { id: rows.getString(0), name: '', endpoint: '', model: '',
+          contextTurns: rows.getLong(1), thinkingMode: rows.getLong(2) as ThinkingMode, multimodal: rows.getLong(3) === 1 });
+      }
+    } finally {
+      rows.close();
+    }
+    const keep: string[] = items.map((item: Provider) => item.id);
+    for (const id of Array.from(previous.keys())) {
+      if (!keep.includes(id)) await db.delete(new relationalStore.RdbPredicates('providers').equalTo('id', id));
+    }
+    for (const item of items) {
+      const old = previous.get(item.id);
+      const values: relationalStore.ValuesBucket = {
+        id: item.id, name: item.name, endpoint: item.endpoint, model: item.model, secret: key,
+        context_turns: old ? old.contextTurns : item.contextTurns,
+        thinking_mode: old ? old.thinkingMode : item.thinkingMode,
+        multimodal: (old ? old.multimodal : item.multimodal) ? 1 : 0
+      };
+      if (old) {
+        await db.update(values, new relationalStore.RdbPredicates('providers').equalTo('id', item.id));
+      } else {
+        await db.insert('providers', values);
+      }
+    }
+    const active = await db.querySql('SELECT id FROM providers WHERE active = 1');
+    let hasActive = false;
+    try {
+      hasActive = active.goToNextRow();
+    } finally {
+      active.close();
+    }
+    if (!hasActive && items.length) await db.executeSql('UPDATE providers SET active = (id = ?)', [items[0].id]);
+  }
+
+  /** 内置提供商只允许改思考模式、多模态和上下文轮数 */
+  async updateBuiltin(item: Provider): Promise<void> {
+    const db = await this.database();
+    const values: relationalStore.ValuesBucket = {
+      context_turns: item.contextTurns, thinking_mode: item.thinkingMode, multimodal: item.multimodal ? 1 : 0
+    };
+    if (await db.update(values, new relationalStore.RdbPredicates('providers').equalTo('id', item.id)) !== 1) {
+      throw new Error('Stale provider');
+    }
   }
 
   async remove(id: string): Promise<void> {
