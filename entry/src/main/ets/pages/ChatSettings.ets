@@ -29,6 +29,8 @@ struct ChatSettings {
             this.link('模型提供商', 'ChatProviders')
             Divider().margin({ left: 16, right: 16 })
             this.link('人设管理', 'ChatPersonas')
+            Divider().margin({ left: 16, right: 16 })
+            this.link('工具管理', 'ChatTools')
           }
           .backgroundColor($r('app.color.grid_background')).borderRadius(16)
         }

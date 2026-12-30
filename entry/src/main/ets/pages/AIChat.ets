@@ -1,3 +1,4 @@
+import { enabledTools } from '../ai_tools/Registry';
 import ImageViewer from '../view/ImageViewer';
 import { ChatImage, discardImages, IMAGE_LIMIT, imageUri, pickImages } from '../utils/ChatImages';
 import { formulaIcons } from '../utils/FormulaIcons';
@@ -466,7 +467,7 @@ struct AIChat {
           this.controller.runJavaScript(`window.updateReply(${JSON.stringify(part)})`)
             .catch(() => this.renderFailed = true);
         }
-      }, images);
+      }, images, enabledTools());
       if (id !== this.chatId) return;
       this.asking = false;
       if (!reply) {

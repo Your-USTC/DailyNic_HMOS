@@ -1,10 +1,11 @@
+import { ChatTool, runTool, ToolDefinition } from '../ai_tools/ChatTool';
 import { relationalStore } from '@kit.ArkData';
 import { http } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
 import { hostContext } from '../constants/BasicConstants';
 import { ChatTurn } from './AIChatStore';
 import { ChatImage, imageUrls } from './ChatImages';
-import { ChatStream, chatBody, chatEndpoint, ChatReply, Provider, ThinkingMode } from './ChatProtocol';
+import { Message, ChatStream, chatBody, chatEndpoint, ChatReply, Provider, ThinkingMode } from './ChatProtocol';
 
 export interface ProviderList {
   items: Provider[];
@@ -118,7 +119,8 @@ class ProviderStore {
   }
 
   async ask(item: Provider, prompt: string, turns: ChatTurn[], question: string,
-    generation: ChatGeneration, onUpdate: (reply: ChatReply) => void, images: ChatImage[] = []): Promise<ChatReply | undefined> {
+    generation: ChatGeneration, onUpdate: (reply: ChatReply) => void, images: ChatImage[] = [],
+    tools: ChatTool[] = []): Promise<ChatReply | undefined> {
     const endpoint = chatEndpoint(item.endpoint);
     if (!endpoint || endpoint !== item.endpoint) throw new Error('请检查提供商的 HTTPS 接口地址');
     const key = await Promise.race([this.credential(item, true).catch(() => ''), generation.stopped.then(() => '')]);
@@ -139,6 +141,28 @@ class ProviderStore {
     }
     const urls = await imageUrls(images);
     if (generation.cancelled) return undefined;
+    const definitions: ToolDefinition[] = tools.map((tool: ChatTool): ToolDefinition => {
+      return { type: 'function', function: tool.definition };
+    });
+    const followup: Message[] = [];
+    for (let round = 0; !generation.cancelled; round++) {
+      const body = chatBody(item.model, prompt, history, question, 0, item.thinkingMode, true, urls, historyImages,
+        definitions, followup);
+      const reply = await this.requestReply(item, key, body, generation, onUpdate, !!(images.length || imageSize), tools.length > 0);
+      if (!reply?.calls) return reply;
+      if (!tools.length || round >= 3) throw new Error('工具调用不可用或超过 3 轮限制');
+      followup.push({ role: 'assistant', content: reply.answer, reasoning_content: reply.reasoning, tool_calls: reply.calls });
+      for (const call of reply.calls) {
+        if (generation.cancelled) return undefined;
+        const result = await Promise.race([runTool(tools, call, () => generation.cancelled), generation.stopped.then(() => '')]);
+        followup.push({ role: 'tool', tool_call_id: call.id, content: result });
+      }
+    }
+    return undefined;
+  }
+
+  private async requestReply(item: Provider, key: string, body: string, generation: ChatGeneration,
+    onUpdate: (reply: ChatReply) => void, hasImages: boolean, hasTools: boolean): Promise<ChatReply | undefined> {
     const request = http.createHttp();
     const stream = new ChatStream(item.thinkingMode);
     const decoder = util.TextDecoder.create('utf-8');
@@ -156,10 +180,10 @@ class ProviderStore {
           onUpdate(stream.preview());
         }, 60);
       });
-      const response = request.requestInStream(endpoint, {
+      const response = request.requestInStream(item.endpoint, {
         method: http.RequestMethod.POST,
         header: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
-        extraData: chatBody(item.model, prompt, history, question, 0, item.thinkingMode, true, urls, historyImages),
+        extraData: body,
         usingCache: false, maxRedirects: 0, connectTimeout: 15000, readTimeout: 90000
       });
       // destroy() may never emit dataEnd. Let stop release both waits.
@@ -180,7 +204,10 @@ class ProviderStore {
     if (code === 401 || code === 403) throw new Error('请检查 API Key 和模型权限');
     if (code === 429) throw new Error('请求过多或额度不足');
     if (code === 413) throw new Error('请求过大，请减少图片或上下文轮数');
-    if ((code === 400 || code === 422) && (images.length || imageSize)) {
+    if ((code === 400 || code === 422) && hasTools) {
+      throw new Error('请求失败（' + code + '），请检查模型是否支持工具调用，或在工具管理中关闭工具');
+    }
+    if ((code === 400 || code === 422) && hasImages) {
       throw new Error('请求失败（' + code + '），请检查模型是否支持图片输入及图片数量限制');
     }
     if ((code === 400 || code === 422) && item.thinkingMode !== ThinkingMode.Unset) {

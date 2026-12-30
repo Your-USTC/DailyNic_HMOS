@@ -131,6 +131,11 @@
       "buildFunction": "ChatPersonasBuilder"
     },
     {
+      "name": "ChatTools",
+      "pageSourceFile": "src/main/ets/pages/ChatTools.ets",
+      "buildFunction": "ChatToolsBuilder"
+    },
+    {
       "name": "ChatProviders",
       "pageSourceFile": "src/main/ets/pages/ChatProviders.ets",
       "buildFunction": "ChatProvidersBuilder"

@@ -1,3 +1,4 @@
+import { ToolCall, ToolCalls, ToolDefinition, ToolFragment } from '../ai_tools/ChatTool';
 import type { ChatTurn } from './AIChatStore';
 
 // Stored in providers.thinking_mode. Keep IDs stable across upgrades.
@@ -51,7 +52,10 @@ function userContent(text: string, images: string[]): string | ContentPart[] {
   return parts;
 }
 
-interface Message {
+export interface Message {
+  tool_calls?: ToolCall[];
+  tool_call_id?: string;
+  reasoning_content?: string;
   role: string;
   content: string | ContentPart[];
 }
@@ -61,6 +65,7 @@ interface Thinking {
 }
 
 interface ChatRequest {
+  tools?: ToolDefinition[];
   model: string;
   messages: Message[];
   stream: boolean;
@@ -81,19 +86,21 @@ interface Choice {
 }
 
 interface ReplyMessage {
+  tool_calls?: ToolFragment[];
   content?: string;
   reasoning_content?: string;
   reasoning?: string;
 }
 
 export interface ChatReply {
+  calls?: ToolCall[];
   answer: string;
   reasoning?: string;
 }
 
 export function chatBody(model: string, prompt: string, turns: ChatTurn[], question: string,
   contextTurns: number = 0, mode: ThinkingMode = ThinkingMode.Unset, stream: boolean = false,
-  images: string[] = [], historyImages: string[][] = []): string {
+  images: string[] = [], historyImages: string[][] = [], tools: ToolDefinition[] = [], followup: Message[] = []): string {
   const messages: Message[] = [];
   if (prompt.trim()) messages.push({ role: 'system', content: prompt });
   const start = contextTurns > 0 ? Math.max(0, turns.length - contextTurns) : 0;
@@ -104,6 +111,10 @@ export function chatBody(model: string, prompt: string, turns: ChatTurn[], quest
   }
   messages.push({ role: 'user', content: userContent(question, images) });
   const body: ChatRequest = { model: model, messages: messages, stream: stream };
+  if (tools.length) {
+    body.tools = tools;
+    messages.push(...followup);
+  }
   switch (mode) {
     case ThinkingMode.DeepSeekOn:
     case ThinkingMode.DeepSeekOff:
@@ -147,6 +158,11 @@ export function chatAnswer(body: string, mode: ThinkingMode = ThinkingMode.Unset
   try {
     const result = JSON.parse(body) as Completion;
     const message = result?.choices?.[0]?.message;
+    if (message?.tool_calls?.length) {
+      const calls = new ToolCalls();
+      calls.append(message.tool_calls);
+      return toolReply(calls, message.content ?? '', message.reasoning_content ?? '', result.choices?.[0]?.finish_reason);
+    }
     if (typeof message?.content !== 'string') return undefined;
     const thoughts = typeof message.reasoning_content === 'string' ? message.reasoning_content.trim() : '';
     const reply = formatReply(message.content, thoughts ||
@@ -158,7 +174,16 @@ export function chatAnswer(body: string, mode: ThinkingMode = ThinkingMode.Unset
   return undefined;
 }
 
+function toolReply(parts: ToolCalls, content: string, thoughts: string, reason?: string): ChatReply | undefined {
+  if (reason && reason !== 'tool_calls' && reason !== 'stop') return undefined;
+  const calls = parts.complete();
+  if (!calls) return undefined;
+  return { answer: content, reasoning: thoughts || undefined, calls: calls };
+}
+
 export class ChatStream {
+  private calls: ToolCalls = new ToolCalls();
+  private finishReason?: string;
   private mode: ThinkingMode;
   private buffer: string = '';
   private content: string = '';
@@ -193,8 +218,12 @@ export class ChatStream {
           return;
         }
         const choice = event.choices?.[0];
-        if (choice?.finish_reason) this.finished = true;
+        if (choice?.finish_reason) {
+          this.finished = true;
+          this.finishReason = choice.finish_reason;
+        }
         const delta = choice?.delta;
+        if (delta?.tool_calls) this.calls.append(delta.tool_calls);
         if (typeof delta?.content === 'string') this.content += delta.content;
         const thought = delta?.reasoning_content || delta?.reasoning;
         if (typeof thought === 'string') this.thoughts += thought;
@@ -213,6 +242,7 @@ export class ChatStream {
     if (this.buffer.trimStart().startsWith('{')) return chatAnswer(this.buffer, this.mode);
     this.push('\n');
     if (this.failed || (!this.done && !this.finished)) return undefined;
+    if (this.calls.hasCalls()) return toolReply(this.calls, this.content, this.thoughts, this.finishReason);
     const reply = this.preview();
     return reply.answer ? reply : undefined;
   }
