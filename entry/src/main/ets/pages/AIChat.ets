@@ -157,6 +157,8 @@ struct AIChat {
       this.copyText(action === 'copyQuestion' ? turn.question : turn.answer);
     } else if (action === 'branch') {
       this.createBranch(id, seq);
+    } else if (action === 'regenerate') {
+      this.regenerate(id, seq);
     } else if (action === 'delete') {
       this.getUIContext().showAlertDialog({
         title: '删除这轮对话？',
@@ -208,6 +210,50 @@ struct AIChat {
     } catch {
       this.getUIContext().getPromptAction().showToast({ message: '删除失败，请重试' });
     } finally {
+      this.saving = false;
+    }
+  }
+
+  private async regenerate(id: string, seq: number): Promise<void> {
+    const index = this.messages.findIndex((item: SavedTurn) => item.seq === seq);
+    const turn = this.messages[index];
+    const provider = this.provider;
+    if (!turn || !provider || !this.personasReady) return;
+    const persona = this.personas[0];
+    this.saving = true;
+    this.asking = true;
+    const generation = new ChatGeneration();
+    this.generation = generation;
+    try {
+      this.controller.runJavaScript(`window.startRegenerate(${seq}, ${JSON.stringify(persona.nickname)}, ` +
+        `${JSON.stringify(persona.avatar)})`).catch(() => this.renderFailed = true);
+      const reply = await chatProviders.ask(provider, persona.prompt, this.messages.slice(0, index),
+        turn.question, generation, (part: ChatReply) => {
+          if (id !== this.chatId) return;
+          this.controller.runJavaScript(`window.updateReply(${JSON.stringify(part)})`).catch(() => this.renderFailed = true);
+        }, turn.images, enabledTools());
+      if (id !== this.chatId || generation.cancelled || !reply) return;
+      this.asking = false;
+      const updated: SavedTurn = {
+        seq: turn.seq, question: turn.question, images: turn.images, answer: reply.answer,
+        reasoning: reply.reasoning, nickname: persona.nickname, avatar: persona.avatarId
+      };
+      await aiChatStore.updateAnswer(id, updated);
+      if (id !== this.chatId) return;
+      if (persona.avatarId) this.avatars[persona.avatarId] = persona.avatar;
+      this.messages.splice(index, 1, updated);
+    } catch (error) {
+      if (id === this.chatId) this.getUIContext().getPromptAction().showToast({ message: (error as Error).message });
+    } finally {
+      if (this.disposed) discardImages(this.attachments);
+      const current = this.messages[index];
+      if (id === this.chatId && this.ready && current) {
+        // Re-render from stored state so a cancelled or failed run restores the previous answer.
+        this.controller.runJavaScript(`window.renderTurn(${JSON.stringify(current)}, ` +
+          `${JSON.stringify(this.avatars[current.avatar] || '')})`).catch(() => this.renderFailed = true);
+      }
+      this.generation = undefined;
+      this.asking = false;
       this.saving = false;
     }
   }
@@ -408,6 +454,7 @@ struct AIChat {
   }
 
   private async loadPersonas(): Promise<void> {
+    this.personasReady = false;
     try {
       this.personas = await aiChatStore.personas();
       this.personasReady = true;

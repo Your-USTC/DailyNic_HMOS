@@ -179,6 +179,16 @@ class AIChatStore {
       nickname: persona.nickname, avatar: persona.avatarId, images: turn.images } };
   }
 
+  async updateAnswer(id: string, turn: SavedTurn): Promise<void> {
+    await this.write(async (tx: relationalStore.Transaction) => {
+      const changed = await tx.execute(
+        'UPDATE turns SET answer = ?, reasoning = ?, nickname = ?, avatar = ? WHERE chat = ? AND seq = ?',
+        [turn.answer, turn.reasoning ?? '', turn.nickname, turn.avatar, id, turn.seq]);
+      if (changed !== 1) throw new Error('该轮对话已不存在');
+      await this.pruneAvatars(tx);
+    });
+  }
+
   async list(): Promise<ChatSummary[]> {
     const db = await this.database();
     const rows = await db.querySql('SELECT id, title, updatedAt, count FROM chats ORDER BY lastSeq DESC');

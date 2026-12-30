@@ -1,6 +1,16 @@
 'use strict';
 
 const log = document.querySelector('main');
+
+// texmath only matches `\[...\]` as a block rule, so inside a paragraph the escape rule turns it into `[`.
+texmath.rules.brackets.inline.push({
+  name: 'math_inline_display',
+  rex: /\\\[([\s\S]+?)\\\]/gy,
+  tmpl: '<eqn>$1</eqn>',
+  tag: '\\[',
+  displayMode: true
+});
+
 const md = markdownit({ html: false, breaks: true })
   .use(texmath, {
     engine: katex,
@@ -128,14 +138,47 @@ function actionButton(label, action, seq) {
   return button;
 }
 
+function turnPair(turn, avatarData) {
+  const pair = document.createElement('div');
+  pair.id = 'turn-' + turn.seq;
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+  actions.append(actionButton('复制回答', 'copyAnswer', turn.seq),
+    actionButton('重新生成回答', 'regenerate', turn.seq),
+    actionButton('创建新分支', 'branch', turn.seq),
+    actionButton('删除本轮', 'delete', turn.seq));
+  pair.append(questionBubble(turn));
+  if (turn.question) pair.append(actionButton('复制问题', 'copyQuestion', turn.seq));
+  pair.append(reply(turn, avatarData), actions);
+  return pair;
+}
+
 window.removeTurn = seq => document.getElementById('turn-' + seq)?.remove();
 
 let pending;
 const atBottom = () => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 24;
 
 window.clearReply = () => {
-  pending?.pair.remove();
+  (pending?.node ?? pending?.pair)?.remove();
   pending = undefined;
+};
+
+window.renderTurn = (turn, avatar) => {
+  window.clearReply();
+  document.getElementById('turn-' + turn.seq)?.replaceWith(turnPair(turn, avatar));
+};
+
+window.startRegenerate = (seq, nickname, avatar) => {
+  window.clearReply();
+  const pair = document.getElementById('turn-' + seq);
+  const stale = pair?.querySelector('article.assistant');
+  if (!stale) return;
+  const node = reply({ nickname, answer: '' }, avatar);
+  const body = document.createElement('div');
+  node.append(body);
+  stale.replaceWith(node);
+  pending = { pair, node, body };
+  window.updateReply({ answer: '' });
 };
 
 window.startReply = (turn, avatar) => {
@@ -178,16 +221,7 @@ window.renderChat = (turns, reset, avatars = {}) => {
   window.clearReply();
   if (reset) log.replaceChildren();
   for (const turn of turns) {
-    const pair = document.createElement('div');
-    pair.id = 'turn-' + turn.seq;
-    const actions = document.createElement('div');
-    actions.className = 'actions';
-    actions.append(actionButton('复制回答', 'copyAnswer', turn.seq),
-      actionButton('创建新分支', 'branch', turn.seq),
-      actionButton('删除本轮', 'delete', turn.seq));
-    pair.append(questionBubble(turn));
-    if (turn.question) pair.append(actionButton('复制问题', 'copyQuestion', turn.seq));
-    pair.append(reply(turn, avatars[turn.avatar]), actions);
+    const pair = turnPair(turn, avatars[turn.avatar]);
     log.append(pair);
     const panel = pair.querySelector('details.thinking');
     if (expanded && panel) panel.open = true;
