@@ -41,7 +41,7 @@ import { hdsMaterial, HdsNavigation, HdsNavigationTitleMode, HdsTabs, HdsTabsCon
 import accountInfoProvider from '../utils/Encryption'
 import { LinkSet, LINK, MultiLink } from '../constants/Links'
 import { pushIndexPage, pushNewUrl } from '../utils/PageRouter'
-import { AIChatHistory } from '../view/AIChatHistory'
+import { AIChatHistory, ChatSortOption, SORT_OPTIONS } from '../view/AIChatHistory'
 import { SearchResultItem, doSearch, SearchResultComponent } from '../view/FunctionSearch'
 // import { SplitPlaceholder } from '../view/SplitPlaceholder'
 
@@ -1694,6 +1694,58 @@ struct Index {
     this.pageInfo.clear();
     this.pageInfo.pushPath({ name: 'AIChat', param: id });
   }
+
+  /**
+   * 全局资源: AI 对话
+   * 搜索词与排序下标由标题栏持有，单向传给 AIChatHistory
+   */
+  @State aiSearchText: string = '';
+  @State aiSortIndex: number = 0;
+
+  @Builder aiSortMenu() {
+    Menu() {
+      ForEach(SORT_OPTIONS, (option: ChatSortOption, index: number) => {
+        MenuItem({ content: option.label, startIcon: option.icon })
+          .selected(index === this.aiSortIndex)
+          .onClick(() => {
+            this.aiSortIndex = index;
+          })
+      })
+    }
+  }
+
+  /**
+   * AI 对话页标题栏底部区域：搜索框 + 排序按钮
+   */
+  @Builder aiTitleArea() {
+    Row({ space: 8 }) {
+      Search({ value: this.aiSearchText, placeholder: '搜索对话标题、提问或回答' })
+        .layoutWeight(1)
+        .height(40)
+        .borderRadius(20)
+        .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+        .backgroundBlurStyle(BackgroundImage.blurLevel)
+        .onChange((value: string) => {
+          this.aiSearchText = value;
+        })
+
+      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+        Image(SORT_OPTIONS[this.aiSortIndex].icon)
+          .width(20)
+          .height(20)
+          .draggable(false)
+      }
+      .width(40)
+      .height(40)
+      .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+      .backgroundBlurStyle(BackgroundImage.blurLevel)
+      .accessibilityText(`排序：${SORT_OPTIONS[this.aiSortIndex].label}`)
+      .bindMenu(this.aiSortMenu())
+    }
+    .width('100%')
+    .height('59vp')
+    .padding({ left: '10vp', right: '10vp' })
+  }
   // 分栏模式偏好（自适应/强制单栏），.mode()绑定此值才能保持自适应；
   // isSplit存onNavigationModeChange回报的实际模式，供Webview等页面判断
   @StorageLink('adaptSplit') adaptSplit: NavigationMode = NavigationMode.Auto;
@@ -1736,11 +1788,16 @@ struct Index {
           .clip(false) // 放行列表越界绘制，使其能穿到外层标题栏下方
 
           TabContent() {
-            AIChatHistory({ openChat: (id: string) => this.openChat(id) })
+            AIChatHistory({
+              openChat: (id: string) => this.openChat(id),
+              searchText: this.aiSearchText,
+              sortIndex: this.aiSortIndex
+            })
           }
           .backgroundColor(BackgroundImage.showImage ? undefined : $r('app.color.normal_background'))
           .tabBar(this.tabBuilder('AI 对话', 2, $r('app.media.tab_ai_selected'), $r('app.media.tab_ai_unselected')))
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+          .clip(false) // 放行列表越界绘制，使其能穿到外层标题栏下方
 
           /**
            * Tab: 设置
@@ -1840,7 +1897,10 @@ struct Index {
           bottomBuilder: this.currentIndex === 1 ? {
             builder: (): void => this.functionTitleArea(),
             height: '59vp'
-          } : undefined
+          } : (this.currentIndex === 2 ? {
+            builder: (): void => this.aiTitleArea(),
+            height: '59vp'
+          } : undefined)
         },
         style: {
           scrollEffectOpts: {

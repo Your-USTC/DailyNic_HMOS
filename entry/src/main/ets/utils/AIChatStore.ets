@@ -60,9 +60,48 @@ export interface ChatSummary {
   title: string;
   updatedAt: number;
   count: number;
+  /** 搜索命中消息内容时的摘录；仅标题命中或未搜索时缺省 */
+  snippet?: string;
+}
+
+export type ChatSortOrder = 'recent' | 'oldest' | 'title';
+
+export interface ChatListQuery {
+  /** 空串表示不筛选；非空时匹配标题、提问与回答，忽略 ASCII 大小写 */
+  keyword: string;
+  sort: ChatSortOrder;
+  offset: number;
+  limit: number;
+}
+
+export interface ChatListPage {
+  chats: ChatSummary[];
+  hasMore: boolean;
 }
 
 export const CHAT_CHANGED = 'aiChatChanged';
+
+function chatListOrder(sort: ChatSortOrder): string {
+  switch (sort) {
+    case 'oldest':
+      return 'ORDER BY updatedAt ASC, lastSeq ASC';
+    case 'title':
+      return 'ORDER BY title COLLATE NOCASE ASC, updatedAt DESC';
+    default:
+      return 'ORDER BY updatedAt DESC, lastSeq DESC';
+  }
+}
+
+function chatSnippet(text: string, keyword: string): string {
+  const at = text.toLowerCase().indexOf(keyword);
+  if (at < 0) return '';
+  const from = Math.max(0, at - 18);
+  const to = Math.min(text.length, at + keyword.length + 42);
+  let result = text.slice(from, to).replace(/\s+/g, ' ').trim();
+  if (from > 0) result = '…' + result;
+  if (to < text.length) result = result + '…';
+  return result;
+}
 
 class AIChatStore {
   private opening?: Promise<relationalStore.RdbStore>;
@@ -205,19 +244,54 @@ class AIChatStore {
     });
   }
 
-  async list(): Promise<ChatSummary[]> {
+  /**
+   * 分页查询对话摘要：按标题、提问或回答筛选，按指定顺序排序。
+   * 多取一条用来判断是否还有下一页，避免额外 COUNT 查询。
+   */
+  async list(query: ChatListQuery): Promise<ChatListPage> {
     const db = await this.database();
-    const rows = await db.querySql('SELECT id, title, updatedAt, count FROM chats ORDER BY lastSeq DESC');
+    const keyword = query.keyword.trim().toLowerCase();
+    const limit = Math.max(1, Math.floor(query.limit));
+    const offset = Math.max(0, Math.floor(query.offset));
+    const order = chatListOrder(query.sort);
+    let sql = '';
+    let args: relationalStore.ValueType[] = [];
+    if (keyword === '') {
+      sql = `SELECT id, title, updatedAt, count FROM chats ${order} LIMIT ? OFFSET ?`;
+      args = [limit + 1, offset];
+    } else {
+      sql = `SELECT c.id, c.title, c.updatedAt, c.count,
+        COALESCE((SELECT CASE WHEN instr(lower(t.question), ?) > 0 THEN t.question ELSE t.answer END
+          FROM turns t WHERE t.chat = c.id
+            AND (instr(lower(t.question), ?) > 0 OR instr(lower(t.answer), ?) > 0)
+          ORDER BY t.seq DESC LIMIT 1), '')
+        FROM chats c
+        WHERE instr(lower(c.title), ?) > 0
+          OR EXISTS (SELECT 1 FROM turns t WHERE t.chat = c.id
+            AND (instr(lower(t.question), ?) > 0 OR instr(lower(t.answer), ?) > 0))
+        ${order} LIMIT ? OFFSET ?`;
+      args = [keyword, keyword, keyword, keyword, keyword, keyword, limit + 1, offset];
+    }
+    const rows = await db.querySql(sql, args);
     const result: ChatSummary[] = [];
     try {
       while (rows.goToNextRow()) {
-        result.push({ id: rows.getString(0), title: rows.getString(1),
-          updatedAt: rows.getLong(2), count: rows.getLong(3) });
+        const summary: ChatSummary = {
+          id: rows.getString(0), title: rows.getString(1),
+          updatedAt: rows.getLong(2), count: rows.getLong(3)
+        };
+        if (keyword !== '') {
+          const snippet = chatSnippet(rows.getString(4), keyword);
+          if (snippet !== '') summary.snippet = snippet;
+        }
+        result.push(summary);
       }
-      return result;
     } finally {
       rows.close();
     }
+    const hasMore = result.length > limit;
+    if (hasMore) result.splice(limit);
+    return { chats: result, hasMore: hasMore };
   }
 
   private async readTurns(db: relationalStore.RdbStore | relationalStore.Transaction, id: string): Promise<SavedTurn[]> {
