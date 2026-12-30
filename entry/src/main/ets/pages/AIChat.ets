@@ -1,4 +1,4 @@
-import BackgroundImage from '../utils/BgImageManager';
+import BackgroundImage, { presetColor } from '../utils/BgImageManager';
 import { chatAccent, chatInk, onChatAccent } from '../view/ChatTheme';
 import { enabledTools } from '../ai_tools/Registry';
 import { discardFiles, FILE_LIMIT, pickFiles } from '../utils/ChatFiles';
@@ -119,9 +119,13 @@ struct AIChat {
 
   @Builder
   imageViewer() {
-    ImageViewer({ uris: this.viewerUris, startIndex: this.viewerIndex, onClose: () => {
-      this.showViewer = false;
-    } })
+    Stack() {
+      ImageViewer({
+        uris: this.viewerUris, startIndex: this.viewerIndex, onClose: () => {
+          this.showViewer = false;
+        }
+      })
+    }
   }
 
   @Builder
@@ -659,7 +663,8 @@ struct AIChat {
 
   private syncWebTheme(): void {
     if (!this.ready) return;
-    const colors = [chatAccent(), onChatAccent(), chatInk(false), chatInk(true)];
+    const theme = presetColor[BackgroundImage.themeColor] ?? presetColor[0];
+    const colors = [chatAccent(), onChatAccent(), chatInk(false), chatInk(true), theme.lightBgColor, theme.darkBgColor];
     this.controller.runJavaScript(`window.setChatTheme(${JSON.stringify(colors)}, ${BackgroundImage.showImage})`)
       .catch(() => {}); // The local stylesheet also works while Web is reloading.
   }

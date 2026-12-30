@@ -16,15 +16,6 @@ struct ChatTools {
   build() {
     NavDestination() {
       List({ space: 12 }) {
-        ListItem() {
-          Column({ space: 6 }) {
-            Text('已启用 ' + this.active.length + ' / ' + chatTools.length)
-              .fontSize(16).fontColor($r('app.color.normal_text'))
-            Text('开关对所有对话生效，从下次提问起使用。支持工具调用的模型可自动调用已启用的工具，结果会发送给当前模型提供商，可能产生额外费用。')
-              .fontSize(13).fontColor($r('app.color.transparent_text'))
-          }
-          .alignItems(HorizontalAlign.Start).width('100%').padding(4)
-        }
         ForEach(chatTools, (tool: ChatTool) => {
           ListItem() {
             Row({ space: 12 }) {
@@ -52,7 +43,7 @@ struct ChatTools {
       .width('100%').height('100%').padding({ left: 12, right: 12, top: 8, bottom: 24 })
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
     }
-    .title('工具管理', {
+    .title({ main: '工具管理', sub: `已启用 ${this.active.length} / ${chatTools.length}，AI 能够调用这些工具` }, {
       backgroundBlurStyle: BackgroundImage.blurLevel,
       backgroundColor: BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : undefined
     })

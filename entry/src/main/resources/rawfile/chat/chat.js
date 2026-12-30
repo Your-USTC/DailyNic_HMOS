@@ -2,12 +2,14 @@
 
 const log = document.querySelector('main');
 
-window.setChatTheme = ([fill, foreground, lightInk, darkInk], wallpaper) => {
+window.setChatTheme = ([fill, foreground, lightInk, darkInk, lightBubble, darkBubble], wallpaper) => {
   const root = document.documentElement;
   root.style.setProperty('--fill', fill);
   root.style.setProperty('--on-fill', foreground);
   root.style.setProperty('--light-accent', lightInk);
   root.style.setProperty('--dark-accent', darkInk);
+  root.style.setProperty('--light-bubble', lightBubble);
+  root.style.setProperty('--dark-bubble', darkBubble);
   root.classList.toggle('wallpaper', wallpaper);
 };
 

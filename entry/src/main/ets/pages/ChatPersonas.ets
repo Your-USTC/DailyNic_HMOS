@@ -308,10 +308,6 @@ struct ChatPersonas {
     NavDestination() {
       Scroll() {
         Column({ space: 12 }) {
-          Text('点按人设即可切换。历史消息保留原昵称和头像。')
-            .fontSize(14)
-            .fontColor($r('app.color.transparent_text'))
-            .margin({ left: 8, right: 8 })
           ForEach(this.items, (item: Persona) => {
             this.personaRow(item)
           }, (item: Persona) => JSON.stringify([item.id, item.nickname, item.avatarId]))
@@ -335,7 +331,7 @@ struct ChatPersonas {
         blurStyle: BlurStyle.Regular
       })
     }
-    .title('人设管理', {
+    .title({ main: '人设管理', sub: '点按人设即可切换。历史消息保留原昵称和头像' }, {
       backgroundBlurStyle: BackgroundImage.blurLevel,
       backgroundColor: BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : undefined
     })

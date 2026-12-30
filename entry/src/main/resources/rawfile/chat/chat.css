@@ -4,10 +4,16 @@
   --ink: #000;
   --fill: #0040c0;
   --on-fill: white;
+  --user-bubble: var(--light-bubble, #bedcf0);
   --accent: var(--light-accent, #0040c0);
 }
 @media (prefers-color-scheme: dark) {
-  :root { --surface: #202128; --ink: #f5f5f5; --accent: var(--dark-accent, #9ebeff); }
+  :root {
+    --surface: #202128;
+    --ink: #f5f5f5;
+    --accent: var(--dark-accent, #9ebeff);
+    --user-bubble: var(--dark-bubble, #102542);
+  }
 }
 html, body { background: transparent; }
 body { margin: 0; color: var(--ink); font: 16px/1.65 system-ui, sans-serif; }
@@ -35,8 +41,8 @@ article {
   margin: 0 0 0 auto;
   width: fit-content;
   max-width: 88%;
-  background: var(--fill);
-  color: var(--on-fill);
+  background: var(--user-bubble);
+  color: var(--ink);
   border-radius: 18px 18px 0;
 }
 main > div + div { margin-top: 18px; }
