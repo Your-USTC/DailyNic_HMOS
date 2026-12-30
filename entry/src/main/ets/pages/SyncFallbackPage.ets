@@ -1,3 +1,4 @@
+import { WebErrorHint } from '../view/WebErrorHint';
 import { webview } from '@kit.ArkWeb';
 import { rcp } from '@kit.RemoteCommunicationKit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -39,6 +40,7 @@ struct SyncFallbackPage {
   finished: boolean = false;
   timeoutId: number = -1;
   @State loadingProgress: number = 0;
+  @State loadErrorCode: number = 0;
   @State loadError: string = '';
 
   aboutToDisappear(): void {
@@ -193,6 +195,7 @@ struct SyncFallbackPage {
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
           .backgroundColor(BackgroundImage.blurLevel === undefined ? undefined : Color.Transparent)
           .onErrorReceive((event) => {
+            this.loadErrorCode = event.error.getErrorCode();
             this.loadError = event.error.getErrorInfo();
           })
           .onProgressChange((event) => {
@@ -206,32 +209,14 @@ struct SyncFallbackPage {
           })
 
         if (this.loadError !== '') {
-          Column() {
-            Column() {
-              Text($r('app.string.network_error'))
-                .fontWeight(FontWeight.Bold)
-                .fontSize(24)
-                .fontColor($r('app.color.red'))
-              Text($r('app.string.network_error_explain', this.loadError))
-                .textAlign(TextAlign.Center)
-                .margin({ top: 6, bottom: 10 })
-                .fontColor(this.webAutoDarkMode ? $r('app.color.normal_text') : '#000000')
-              Row({ space: 6 }) {
-                Button($r('app.string.refresh'))
-                  .onClick(() => {
-                    this.loadError = '';
-                    this.webviewController.refresh();
-                  })
-                Button($r('app.string.back_to_last_page'))
-                  .onClick(() => this.finish(false, undefined, '页面加载失败'))
-              }
-            }
-            .padding({ left: 12, right: 12 })
-          }
-          .width('100%')
-          .height('100%')
-          .justifyContent(FlexAlign.Center)
-          .alignItems(HorizontalAlign.Center)
+          WebErrorHint({
+            message: $loadError,
+            code: this.loadErrorCode,
+            controller: this.webviewController,
+            autoDarkMode: this.webAutoDarkMode,
+            dismissible: false,
+            onExit: () => this.finish(false, undefined, '页面加载失败')
+          })
         }
 
         Line()

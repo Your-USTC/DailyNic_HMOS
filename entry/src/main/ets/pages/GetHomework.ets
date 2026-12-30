@@ -1,3 +1,4 @@
+import { WebErrorHint } from '../view/WebErrorHint';
 import { webview } from '@kit.ArkWeb';
 import { picker, fileUri } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -100,6 +101,7 @@ struct HomeworkImportPage {
     autoCancel: false
   })
   @State loadingProgress: number = 0;
+  @State loadErrorCode: number = 0;
   @State loadError: string = '';
   @State showGetHint: boolean = true;
   @State downloadPercent: number = 100;
@@ -237,6 +239,7 @@ struct HomeworkImportPage {
           .backgroundColor(BackgroundImage.blurLevel === undefined ? undefined : Color.Transparent)
           .onErrorReceive((event) => {
             // Only handle loading errors of the main framework to avoid duplicate processing of errors in sub-resources
+            this.loadErrorCode = event.error.getErrorCode();
             this.loadError = event.error.getErrorInfo();
           })
           .onProgressChange((event) => {
@@ -311,47 +314,16 @@ struct HomeworkImportPage {
           })
 
         if (this.loadError !== '') {
-          Column() {
-            Column() {
-              Image($r('app.media.thinking'))
-                .layoutWeight(1)
-                .objectFit(ImageFit.Contain)
-                .constraintSize({ maxWidth: '60%', maxHeight: 300 })
-              Text($r('app.string.network_error'))
-                .fontWeight(FontWeight.Bold)
-                .fontSize(30)
-                .fontColor($r('app.color.red'))
-              Text($r('app.string.network_error_explain', this.loadError))
-                .textAlign(TextAlign.Center)
-                .margin({ top: 6, bottom: 10 })
-                .fontColor(this.webAutoDarkMode ? $r('app.color.normal_text') : '#000000')
-              Row({ space: 6 }) {
-                Button($r('app.string.back_to_last_page'))
-                  .onClick(() => {
-                    if (this.webviewController.accessBackward()) {
-                      this.webviewController.backward();
-                    } else {
-                      this.webviewController.terminateRenderProcess();
-                      this.pathStack.pop();
-                    }
-                  })
-                Button($r('app.string.refresh'))
-                  .onClick(() => {
-                    this.webviewController.refresh();
-                  })
-                Button($r('app.string.close_this_hint'))
-                  .onClick(() => {
-                    this.loadError = '';
-                    this.getUIContext().getPromptAction().showToast({ message: $r('app.string.after_close') });
-                  })
-              }
+          WebErrorHint({
+            message: $loadError,
+            code: this.loadErrorCode,
+            controller: this.webviewController,
+            autoDarkMode: this.webAutoDarkMode,
+            onExit: () => {
+              this.webviewController.terminateRenderProcess();
+              this.pathStack.pop();
             }
-            .padding({ left: 12, right: 12 })
-          }
-          .width('100%')
-          .height('100%')
-          .justifyContent(FlexAlign.Center)
-          .alignItems(HorizontalAlign.Center)
+          })
         }
 
         ExceptionPrompt({

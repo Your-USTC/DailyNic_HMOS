@@ -598,7 +598,7 @@ struct MockPracticeList {
           Column() {
             Column() {
               Stack() {
-                Image($r('app.media.board'))
+                Image($r('app.media.error_board'))
                   .width(100)
                   .interpolation(ImageInterpolation.Medium)
                   .draggable(false)

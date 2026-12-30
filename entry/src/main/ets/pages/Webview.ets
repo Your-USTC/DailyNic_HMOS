@@ -1,3 +1,4 @@
+import { WebErrorHint } from '../view/WebErrorHint';
 
 import { webview } from '@kit.ArkWeb';
 import { abilityAccessCtrl, common } from '@kit.AbilityKit';
@@ -223,6 +224,7 @@ struct Webview {
     }
   }
 
+  @State loadErrorCode: number = 0;
   @State loadError: string = '';
   pathStack: NavPathStack = new NavPathStack();
   build() {
@@ -290,6 +292,7 @@ struct Webview {
           .onErrorReceive((event) => {
             // Only handle loading errors of the main framework to avoid duplicate processing of errors in sub-resources
             if (event && event.request.isMainFrame()) {
+              this.loadErrorCode = event.error.getErrorCode();
               this.loadError = event.error.getErrorInfo();
             }
           })
@@ -470,47 +473,17 @@ struct Webview {
           })
 
         if (this.loadError !== '') {
-          Column() {
-            Column() {
-              Image($r('app.media.thinking'))
-                .layoutWeight(1)
-                .objectFit(ImageFit.Contain)
-                .constraintSize({ maxWidth: '60%', maxHeight: 300 })
-              Text($r('app.string.network_error'))
-                .fontWeight(FontWeight.Bold)
-                .fontSize(27)
-                .fontColor($r('app.color.red'))
-              Text($r('app.string.network_error_explain', this.loadError))
-                .textAlign(TextAlign.Center)
-                .margin({ top: 6, bottom: 10 })
-              Row({ space: 6 }) {
-                Button($r('app.string.back_to_last_page'))
-                  .onClick(() => {
-                    if (this.webviewController.accessBackward()) {
-                      this.webviewController.backward();
-                    } else {
-                      this.webviewController.terminateRenderProcess();
-                      this.pathStack.pop();
-                    }
-                  })
-                Button($r('app.string.refresh'))
-                  .onClick(() => {
-                    this.webviewController.refresh();
-                  })
-                Button($r('app.string.close_this_hint'))
-                  .onClick(() => {
-                    this.loadError = '';
-                    this.getUIContext().getPromptAction().showToast({ message: $r('app.string.after_close') });
-                  })
-              }
+          WebErrorHint({
+            message: $loadError,
+            code: this.loadErrorCode,
+            controller: this.webviewController,
+            autoDarkMode: this.webAutoDarkMode,
+            passThrough: true,
+            onExit: () => {
+              this.webviewController.terminateRenderProcess();
+              this.pathStack.pop();
             }
-            .padding({ left: 12, right: 12 })
-          }
-          .width('100%')
-          .height('100%')
-          .justifyContent(FlexAlign.Center)
-          .alignItems(HorizontalAlign.Center)
-          .hitTestBehavior(HitTestMode.Transparent);
+          })
         }
 
         Line()
