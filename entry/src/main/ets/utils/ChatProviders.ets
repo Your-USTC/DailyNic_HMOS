@@ -3,9 +3,11 @@ import { relationalStore } from '@kit.ArkData';
 import { http } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
 import { hostContext } from '../constants/BasicConstants';
-import { ChatTurn } from './AIChatStore';
+import { READ_TOOL, readAttachment, ReadResult } from '../ai_tools/ReadTool';
+import { readPdfPage } from './ChatPdf';
+import { ChatFile, ChatTurn } from './AIChatStore';
 import { ChatImage, imageUrls } from './ChatImages';
-import { Message, ChatStream, chatBody, chatEndpoint, ChatReply, Provider, ThinkingMode } from './ChatProtocol';
+import { userContent, withFiles, Message, ChatStream, chatBody, chatEndpoint, ChatReply, Provider, ThinkingMode } from './ChatProtocol';
 
 export interface ProviderList {
   items: Provider[];
@@ -120,7 +122,7 @@ class ProviderStore {
 
   async ask(item: Provider, prompt: string, turns: ChatTurn[], question: string,
     generation: ChatGeneration, onUpdate: (reply: ChatReply) => void, images: ChatImage[] = [],
-    tools: ChatTool[] = []): Promise<ChatReply | undefined> {
+    tools: ChatTool[] = [], files: ChatFile[] = []): Promise<ChatReply | undefined> {
     const endpoint = chatEndpoint(item.endpoint);
     if (!endpoint || endpoint !== item.endpoint) throw new Error('请检查提供商的 HTTPS 接口地址');
     const key = await Promise.race([this.credential(item, true).catch(() => ''), generation.stopped.then(() => '')]);
@@ -144,19 +146,49 @@ class ProviderStore {
     const definitions: ToolDefinition[] = tools.map((tool: ChatTool): ToolDefinition => {
       return { type: 'function', function: tool.definition };
     });
+    const available: ChatFile[] = [];
+    for (const turn of history) available.push(...(turn.files ?? []));
+    available.push(...files);
+    if (available.length) definitions.push(READ_TOOL);
     const followup: Message[] = [];
+    let readSize = 0;
+    let pageCount = 0;
     for (let round = 0; !generation.cancelled; round++) {
-      const body = chatBody(item.model, prompt, history, question, 0, item.thinkingMode, true, urls, historyImages,
+      const body = chatBody(item.model, prompt, history, withFiles(question, files), 0, item.thinkingMode, true, urls, historyImages,
         definitions, followup);
-      const reply = await this.requestReply(item, key, body, generation, onUpdate, !!(images.length || imageSize), tools.length > 0);
+      const reply = await this.requestReply(item, key, body, generation, onUpdate, !!(images.length || imageSize || pageCount), definitions.length > 0);
       if (!reply?.calls) return reply;
-      if (!tools.length || round >= 3) throw new Error('工具调用不可用或超过 3 轮限制');
+      if (!definitions.length || round >= 3) throw new Error('工具调用不可用或超过 3 轮限制');
       followup.push({ role: 'assistant', content: reply.answer, reasoning_content: reply.reasoning, tool_calls: reply.calls });
+      // Keep tool replies contiguous. Chat Completions accepts image_url in user messages.
+      const pages: Message[] = [];
       for (const call of reply.calls) {
         if (generation.cancelled) return undefined;
+        if (available.length && call.function.name === 'read') {
+          const result = await Promise.race([
+            readAttachment(available, call.function.arguments, (id: string, page: number) =>
+              readPdfPage(id, page, item.multimodal)),
+            generation.stopped.then((): ReadResult => { return { text: '' }; })
+          ]);
+          if (generation.cancelled) return undefined;
+          const size = result.images?.[0]?.length ?? 0;
+          if (readSize + result.text.length > 96000 || (size && (pageCount >= 8 || imageSize + size > 16 * 1024 * 1024))) {
+            followup.push({ role: 'tool', tool_call_id: call.id, content: '已达本次附件读取上限，请分次提问' });
+            continue;
+          }
+          readSize += result.text.length;
+          followup.push({ role: 'tool', tool_call_id: call.id, content: result.text });
+          if (result.images?.length) {
+            imageSize += size;
+            pageCount++;
+            pages.push({ role: 'user', content: userContent('read ' + call.id + '：' + result.text, result.images) });
+          }
+          continue;
+        }
         const result = await Promise.race([runTool(tools, call, () => generation.cancelled), generation.stopped.then(() => '')]);
         followup.push({ role: 'tool', tool_call_id: call.id, content: result });
       }
+      followup.push(...pages);
     }
     return undefined;
   }
@@ -205,7 +237,7 @@ class ProviderStore {
     if (code === 429) throw new Error('请求过多或额度不足');
     if (code === 413) throw new Error('请求过大，请减少图片或上下文轮数');
     if ((code === 400 || code === 422) && hasTools) {
-      throw new Error('请求失败（' + code + '），请检查模型是否支持工具调用，或在工具管理中关闭工具');
+      throw new Error('请求失败（' + code + '），请检查模型是否支持工具调用，附件需要支持工具调用的模型');
     }
     if ((code === 400 || code === 422) && hasImages) {
       throw new Error('请求失败（' + code + '），请检查模型是否支持图片输入及图片数量限制');

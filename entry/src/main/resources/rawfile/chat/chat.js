@@ -33,6 +33,12 @@ function bubble(role, text, label = role === 'preview' ? '输入预览' : '我')
 
 function questionBubble(turn) {
   const node = bubble('user', turn.question);
+  for (const file of turn.files || []) {
+    const label = document.createElement('div');
+    label.className = 'file-label';
+    label.textContent = '📎 ' + file.name;
+    node.append(label);
+  }
   if (!turn.images?.length) return node;
   const gallery = document.createElement('div');
   gallery.className = 'attachments';

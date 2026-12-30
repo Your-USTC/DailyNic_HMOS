@@ -1,5 +1,5 @@
 import { ToolCall, ToolCalls, ToolDefinition, ToolFragment } from '../ai_tools/ChatTool';
-import type { ChatTurn } from './AIChatStore';
+import type { ChatFile, ChatTurn } from './AIChatStore';
 
 // Stored in providers.thinking_mode. Keep IDs stable across upgrades.
 export enum ThinkingMode {
@@ -44,7 +44,13 @@ interface ContentPart {
   image_url?: ImageUrl;
 }
 
-function userContent(text: string, images: string[]): string | ContentPart[] {
+export function withFiles(question: string, files: ChatFile[] = []): string {
+  if (!files.length) return question;
+  const instruction = question || '请概括附件的内容。';
+  return instruction + '\n\n附件文件名（需要内容时请调用 read）：' + JSON.stringify(files.map((file: ChatFile) => file.name));
+}
+
+export function userContent(text: string, images: string[]): string | ContentPart[] {
   if (!images.length) return text || '[图片]';
   const parts: ContentPart[] = [];
   if (text) parts.push({ type: 'text', text: text });
@@ -106,7 +112,7 @@ export function chatBody(model: string, prompt: string, turns: ChatTurn[], quest
   const start = contextTurns > 0 ? Math.max(0, turns.length - contextTurns) : 0;
   for (let i = start; i < turns.length; i++) {
     const turn = turns[i];
-    messages.push({ role: 'user', content: userContent(turn.question, historyImages[i] ?? []) });
+    messages.push({ role: 'user', content: userContent(withFiles(turn.question, turn.files), historyImages[i] ?? []) });
     messages.push({ role: 'assistant', content: turn.answer });
   }
   messages.push({ role: 'user', content: userContent(question, images) });

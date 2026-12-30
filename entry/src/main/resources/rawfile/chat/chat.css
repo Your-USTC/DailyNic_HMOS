@@ -58,6 +58,7 @@ button svg {
   stroke-linejoin: round;
 }
 button:active { background: #8882; }
+.file-label { font-size: 0.9em; overflow-wrap: anywhere; unicode-bidi: isolate; }
 .attachments { display: flex; flex-wrap: wrap; gap: 6px; }
 .attachments button, .attachments img { width: 76px; height: 76px; border-radius: 10px; object-fit: cover; }
 .user + article { margin-top: 12px; }

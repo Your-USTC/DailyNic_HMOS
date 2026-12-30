@@ -385,7 +385,7 @@ struct Webview {
       Scroll() {
         Column() {
           Row({ space: 5 }) {
-            Image($r('app.media.add'))
+            Image($r('app.media.add_round'))
               .width(25)
               .height(25)
             Text($r('app.string.new_semester', this.semesterName))

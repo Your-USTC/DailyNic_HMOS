@@ -2,9 +2,22 @@ import { relationalStore } from '@kit.ArkData';
 import { util } from '@kit.ArkTS';
 import { hostContext } from '../constants/BasicConstants';
 
+import { discardFiles } from './ChatFiles';
 import { ChatImage, discardImages } from './ChatImages';
 
+interface RemovedAttachments {
+  images: ChatImage[];
+  files: ChatFile[];
+}
+
+export interface ChatFile {
+  pdfId?: string;
+  name: string;
+  text: string;
+}
+
 export interface ChatTurn {
+  files?: ChatFile[];
   images?: ChatImage[];
   question: string;
   answer: string;
@@ -64,7 +77,9 @@ class AIChatStore {
       nickname TEXT NOT NULL DEFAULT 'AI 助手', avatar TEXT NOT NULL DEFAULT '')`);
     const columns = await db.querySql('SELECT * FROM turns LIMIT 0');
     const migrate = !columns.columnNames.includes('images');
+    const addFiles = !columns.columnNames.includes('files');
     columns.close();
+    if (addFiles) await db.executeSql("ALTER TABLE turns ADD COLUMN files TEXT NOT NULL DEFAULT '[]'");
     if (migrate) await db.executeSql("ALTER TABLE turns ADD COLUMN images TEXT NOT NULL DEFAULT '[]'");
     await db.executeSql('CREATE INDEX IF NOT EXISTS chat_order ON turns(chat, seq)');
     // Both persona and turn avatar columns reference immutable local thumbnails.
@@ -160,12 +175,13 @@ class AIChatStore {
       const created = Date.now();
       seq = await tx.insert('turns', {
         chat: chat, question: turn.question, answer: turn.answer, reasoning: turn.reasoning ?? '', created: created,
-        nickname: persona.nickname, avatar: persona.avatarId, images: JSON.stringify(turn.images ?? [])
+        nickname: persona.nickname, avatar: persona.avatarId, images: JSON.stringify(turn.images ?? []),
+        files: JSON.stringify(turn.files ?? [])
       });
       if (!id) {
         await tx.execute(`INSERT INTO chats (id, title, updatedAt, count, lastSeq, manualTitle)
           VALUES (?, COALESCE(NULLIF(?, ''), substr(?, 1, 80)), ?, 1, ?, ?)`,
-          [chat, initialTitle, turn.question || '[图片]', created, seq, initialTitle ? 1 : 0]);
+          [chat, initialTitle, turn.question || turn.files?.[0]?.name || '[图片]', created, seq, initialTitle ? 1 : 0]);
       } else {
         const changed = await tx.execute(`UPDATE chats SET updatedAt = ?, count = count + 1,
           lastSeq = ? WHERE id = ?`, [created, seq, chat]);
@@ -176,7 +192,7 @@ class AIChatStore {
     });
     hostContext().eventHub.emit(CHAT_CHANGED, '');
     return { id: chat, turn: { seq: seq, question: turn.question, answer: turn.answer, reasoning: turn.reasoning,
-      nickname: persona.nickname, avatar: persona.avatarId, images: turn.images } };
+      nickname: persona.nickname, avatar: persona.avatarId, images: turn.images, files: turn.files } };
   }
 
   async updateAnswer(id: string, turn: SavedTurn): Promise<void> {
@@ -205,14 +221,14 @@ class AIChatStore {
   }
 
   private async readTurns(db: relationalStore.RdbStore | relationalStore.Transaction, id: string): Promise<SavedTurn[]> {
-    const rows = await db.querySql('SELECT seq, question, answer, nickname, avatar, reasoning, images ' +
+    const rows = await db.querySql('SELECT seq, question, answer, nickname, avatar, reasoning, images, files ' +
       'FROM turns WHERE chat = ? ORDER BY seq', [id]);
     const result: SavedTurn[] = [];
     try {
       while (rows.goToNextRow()) {
         result.push({ seq: rows.getLong(0), question: rows.getString(1), answer: rows.getString(2),
           nickname: rows.getString(3), avatar: rows.getString(4), reasoning: rows.getString(5),
-          images: JSON.parse(rows.getString(6)) as ChatImage[] });
+          images: JSON.parse(rows.getString(6)) as ChatImage[], files: JSON.parse(rows.getString(7)) as ChatFile[] });
       }
       return result;
     } finally {
@@ -238,8 +254,8 @@ class AIChatStore {
   async branch(id: string, seq: number): Promise<ChatBranch> {
     const branch: ChatBranch = { id: 'branch-' + util.generateRandomUUID(), turns: [] };
     await this.write(async (tx: relationalStore.Transaction) => {
-      await tx.execute(`INSERT INTO turns (chat, question, answer, created, nickname, avatar, reasoning, images)
-        SELECT ?, question, answer, created, nickname, avatar, reasoning, images FROM turns WHERE chat = ? AND seq <= ?
+      await tx.execute(`INSERT INTO turns (chat, question, answer, created, nickname, avatar, reasoning, images, files)
+        SELECT ?, question, answer, created, nickname, avatar, reasoning, images, files FROM turns WHERE chat = ? AND seq <= ?
         AND EXISTS (SELECT 1 FROM turns WHERE chat = ? AND seq = ?) ORDER BY seq`,
         [branch.id, id, seq, id, seq]);
       branch.turns = await this.readTurns(tx, branch.id);
@@ -247,7 +263,7 @@ class AIChatStore {
       if (!count) throw new Error('该轮对话已不存在');
       await tx.execute(`INSERT INTO chats (id, title, updatedAt, count, lastSeq)
         VALUES (?, '分支 · ' || substr(?, 1, 80), ?, ?, ?)`,
-        [branch.id, branch.turns[0].question || '[图片]', Date.now(), count, branch.turns[count - 1].seq]);
+        [branch.id, branch.turns[0].question || branch.turns[0].files?.[0]?.name || '[图片]', Date.now(), count, branch.turns[count - 1].seq]);
     });
     hostContext().eventHub.emit(CHAT_CHANGED, '');
     return branch;
@@ -282,13 +298,17 @@ class AIChatStore {
   }
 
   // Branches share immutable files. Only unlink after the last reference is committed away.
-  private async deleteTurns(tx: relationalStore.Transaction, id: string, seq?: number): Promise<ChatImage[]> {
+  private async deleteTurns(tx: relationalStore.Transaction, id: string, seq?: number): Promise<RemovedAttachments> {
     const filter = new relationalStore.RdbPredicates('turns').equalTo('chat', id);
     if (seq !== undefined) filter.equalTo('seq', seq);
-    const rows = await tx.query(filter, ['images']);
+    const rows = await tx.query(filter, ['images', 'files']);
+    const documents: ChatFile[] = [];
     const candidates: ChatImage[] = [];
     try {
-      while (rows.goToNextRow()) candidates.push(...JSON.parse(rows.getString(0)) as ChatImage[]);
+      while (rows.goToNextRow()) {
+        candidates.push(...JSON.parse(rows.getString(0)) as ChatImage[]);
+        documents.push(...JSON.parse(rows.getString(1)) as ChatFile[]);
+      }
     } finally {
       rows.close();
     }
@@ -303,11 +323,21 @@ class AIChatStore {
         refs.close();
       }
     }
-    return unused;
+    const files: ChatFile[] = [];
+    for (const file of documents) {
+      if (!file.pdfId) continue;
+      const refs = await tx.querySql('SELECT 1 FROM turns WHERE instr(files, ?) > 0 LIMIT 1', [file.pdfId]);
+      try {
+        if (!refs.goToNextRow()) files.push(file);
+      } finally {
+        refs.close();
+      }
+    }
+    return { images: unused, files };
   }
 
   async removeTurn(id: string, seq: number): Promise<void> {
-    let unused: ChatImage[] = [];
+    let unused: RemovedAttachments = { images: [], files: [] };
     let empty = false;
     await this.write(async (tx: relationalStore.Transaction) => {
       unused = await this.deleteTurns(tx, id, seq);
@@ -321,18 +351,20 @@ class AIChatStore {
         await tx.delete(new relationalStore.RdbPredicates('chats').equalTo('id', id));
       }
     });
-    discardImages(unused);
+    discardImages(unused.images);
+    discardFiles(unused.files);
     hostContext().eventHub.emit(CHAT_CHANGED, empty ? id : '');
   }
 
   async remove(id: string): Promise<void> {
-    let unused: ChatImage[] = [];
+    let unused: RemovedAttachments = { images: [], files: [] };
     await this.write(async (tx: relationalStore.Transaction) => {
       unused = await this.deleteTurns(tx, id);
       await this.pruneAvatars(tx);
       await tx.delete(new relationalStore.RdbPredicates('chats').equalTo('id', id));
     });
-    discardImages(unused);
+    discardImages(unused.images);
+    discardFiles(unused.files);
     hostContext().eventHub.emit(CHAT_CHANGED, id);
   }
 }

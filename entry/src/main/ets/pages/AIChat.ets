@@ -1,4 +1,5 @@
 import { enabledTools } from '../ai_tools/Registry';
+import { discardFiles, FILE_LIMIT, pickFiles } from '../utils/ChatFiles';
 import ImageViewer from '../view/ImageViewer';
 import { ChatImage, discardImages, IMAGE_LIMIT, imageUri, pickImages } from '../utils/ChatImages';
 import { formulaIcons } from '../utils/FormulaIcons';
@@ -10,7 +11,7 @@ import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { FrameCallback } from '@kit.ArkUI';
 import { hostContext } from '../constants/BasicConstants';
-import { aiChatStore, CHAT_CHANGED, ChatTurn, DEFAULT_PERSONA, Persona, SavedTurn } from '../utils/AIChatStore';
+import { aiChatStore, CHAT_CHANGED, ChatFile, ChatTurn, DEFAULT_PERSONA, Persona, SavedTurn } from '../utils/AIChatStore';
 import {
   FORMAT_SECTION, FORMULA_SECTIONS, formulaAt, FormulaKey, FormulaRange, FormulaSection, insertFormula, shiftFields
 } from '../utils/ChatFormula';
@@ -23,6 +24,17 @@ export function AIChatBuilder(name: string, param?: string) {
 const KEY_HEIGHT = 46;
 const KEY_GAP = 6;
 const GRID_HEIGHT = KEY_HEIGHT * 2.6 + KEY_GAP * 2;
+
+// Keep document contents out of the WebView.
+function displayTurn(turn: SavedTurn): SavedTurn {
+  return {
+    seq: turn.seq, question: turn.question, answer: turn.answer, reasoning: turn.reasoning,
+    nickname: turn.nickname, avatar: turn.avatar, images: turn.images,
+    files: turn.files?.map((file: ChatFile): ChatFile => {
+      return { name: file.name, text: '' };
+    })
+  };
+}
 
 class SelectionFrame extends FrameCallback {
   private apply: () => void;
@@ -53,12 +65,33 @@ class ChatActions {
 struct AIChat {
   @State private draft: string = '';
   @State private attachments: ChatImage[] = [];
+  @State private files: ChatFile[] = [];
   @State private picking: boolean = false;
   @State private showViewer: boolean = false;
   private viewerUris: string[] = [];
   private viewerIndex: number = 0;
   private draftVersion: number = 0;
   private disposed: boolean = false;
+
+  private async chooseFiles(): Promise<void> {
+    if (this.picking || this.saving || this.files.length >= FILE_LIMIT) return;
+    const version = this.draftVersion;
+    this.picking = true;
+    try {
+      const items = await pickFiles(this.files);
+      if (version === this.draftVersion && !this.disposed) this.files = this.files.concat(items);
+      else discardFiles(items);
+    } catch (error) {
+      if (!this.disposed && version === this.draftVersion) {
+        const message = (error as Error).message;
+        this.getUIContext().getPromptAction().showToast({
+          message: /^[\u4e00-\u9fa5]/.test(message) ? message : '读取失败，请选择文字版 PDF 或 UTF-8 文本'
+        });
+      }
+    } finally {
+      this.picking = false;
+    }
+  }
 
   private async chooseImages(): Promise<void> {
     if (this.picking || this.saving || !this.provider?.multimodal || this.attachments.length >= IMAGE_LIMIT) return;
@@ -93,6 +126,20 @@ struct AIChat {
   attachmentBar() {
     Scroll() {
       Row({ space: 6 }) {
+        ForEach(this.files, (item: ChatFile, index: number) => {
+          Row({ space: 4 }) {
+            Column({ space: 3 }) {
+              Text(item.name).fontSize(14).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(item.pdfId ? 'PDF' : item.text.length + ' 字符').fontSize(12).fontColor($r('app.color.transparent_text'))
+            }.width(124).alignItems(HorizontalAlign.Start)
+            Button('×', { type: ButtonType.Circle }).width(26).height(26).padding(0)
+              .backgroundColor('#99000000').fontColor(Color.White).accessibilityText('移除 ' + item.name)
+              .onClick(() => {
+                discardFiles([item]);
+                this.files = this.files.filter((file: ChatFile, i: number) => i !== index);
+              })
+          }.padding(10).borderRadius(12).backgroundColor('#12808080')
+        }, (item: ChatFile, index: number) => index + ':' + item.name + ':' + item.text.length)
         ForEach(this.attachments, (item: ChatImage, index: number) => {
           Stack({ alignContent: Alignment.TopEnd }) {
             Image(imageUri(item)).width(68).height(68).borderRadius(12).objectFit(ImageFit.Cover)
@@ -107,10 +154,24 @@ struct AIChat {
         }, (item: ChatImage, index: number) => item.id + ':' + index)
       }
     }.scrollable(ScrollDirection.Horizontal).width('100%').align(Alignment.Start)
-    if (this.providerReady && !this.provider?.multimodal) {
+    if (this.attachments.length && this.providerReady && !this.provider?.multimodal) {
       Text('请切换到多模态模型或移除图片').fontSize(13).fontColor($r('app.color.red'))
     }
   }
+  @Builder
+  attachMenu() {
+    Menu() {
+      if (this.provider?.multimodal) {
+        MenuItem({ content: '图片' })
+          .enabled(this.attachments.length < IMAGE_LIMIT)
+          .onClick(() => this.chooseImages())
+      }
+      MenuItem({ content: '文件' })
+        .enabled(this.files.length < FILE_LIMIT)
+        .onClick(() => this.chooseFiles())
+    }
+  }
+
   @State private formulaMode: boolean = false;
   @State private sectionIndex: number = 0;
   @State private hintText: string = '';
@@ -231,11 +292,11 @@ struct AIChat {
         turn.question, generation, (part: ChatReply) => {
           if (id !== this.chatId) return;
           this.controller.runJavaScript(`window.updateReply(${JSON.stringify(part)})`).catch(() => this.renderFailed = true);
-        }, turn.images, enabledTools());
+        }, turn.images, enabledTools(), turn.files);
       if (id !== this.chatId || generation.cancelled || !reply) return;
       this.asking = false;
       const updated: SavedTurn = {
-        seq: turn.seq, question: turn.question, images: turn.images, answer: reply.answer,
+        seq: turn.seq, question: turn.question, images: turn.images, files: turn.files, answer: reply.answer,
         reasoning: reply.reasoning, nickname: persona.nickname, avatar: persona.avatarId
       };
       await aiChatStore.updateAnswer(id, updated);
@@ -245,7 +306,7 @@ struct AIChat {
     } catch (error) {
       if (id === this.chatId) this.getUIContext().getPromptAction().showToast({ message: (error as Error).message });
     } finally {
-      if (this.disposed) discardImages(this.attachments);
+      if (this.disposed) this.discardDraftAttachments();
       const current = this.messages[index];
       if (id === this.chatId && this.ready && current) {
         // Re-render from stored state so a cancelled or failed run restores the previous answer.
@@ -314,7 +375,7 @@ struct AIChat {
 
   aboutToDisappear(): void {
     this.disposed = true;
-    if (!this.generation) discardImages(this.attachments);
+    if (!this.generation) this.discardDraftAttachments();
     this.ready = false;
     this.iconRequest++;
     this.pendingSelection = undefined;
@@ -359,7 +420,7 @@ struct AIChat {
     turns.forEach((turn: SavedTurn) => {
       if (turn.avatar && this.avatars[turn.avatar]) images[turn.avatar] = this.avatars[turn.avatar];
     });
-    this.controller.runJavaScript(`window.renderChat(${JSON.stringify(turns)}, ${reset}, ${JSON.stringify(images)})`)
+    this.controller.runJavaScript(`window.renderChat(${JSON.stringify(turns.map(displayTurn))}, ${reset}, ${JSON.stringify(images)})`)
       .catch(() => {
         this.renderFailed = true;
       });
@@ -367,10 +428,16 @@ struct AIChat {
 
   private input: TextAreaController = new TextAreaController();
 
+  private discardDraftAttachments(): void {
+    discardImages(this.attachments);
+    discardFiles(this.files);
+  }
+
   private clearInput(): void {
     this.draftVersion++;
-    discardImages(this.attachments);
+    this.discardDraftAttachments();
     this.attachments = [];
+    this.files = [];
     this.draft = '';
     this.selectionStart = this.selectionEnd = 0;
     if (this.formulaMode) this.toggleFormula();
@@ -482,14 +549,15 @@ struct AIChat {
   private renderPending(): void {
     if (!this.ready || !this.pendingTurn) return;
     const avatar = this.avatars[this.pendingTurn.avatar] || '';
-    this.controller.runJavaScript(`window.startReply(${JSON.stringify(this.pendingTurn)}, ${JSON.stringify(avatar)})`)
+    this.controller.runJavaScript(`window.startReply(${JSON.stringify(displayTurn(this.pendingTurn))}, ${JSON.stringify(avatar)})`)
       .catch(() => this.renderFailed = true);
   }
 
   private async send(text: string): Promise<void> {
     const question = text.trim();
     const images = this.attachments.slice();
-    if ((!question && !images.length) || this.picking || (images.length && !this.provider?.multimodal) ||
+    const files = this.files.slice();
+    if ((!question && !images.length && !files.length) || this.picking || (images.length && !this.provider?.multimodal) ||
       this.saving || this.loading || this.loadFailed || !this.personasReady || !this.providerReady) {
       return;
     }
@@ -501,7 +569,7 @@ struct AIChat {
     this.asking = true;
     if (this.formulaMode) this.toggleFormula();
     if (persona.avatarId) this.avatars[persona.avatarId] = persona.avatar;
-    this.pendingTurn = { seq: -1, question, images, answer: '', nickname: persona.nickname, avatar: persona.avatarId };
+    this.pendingTurn = { seq: -1, question, images, files, answer: '', nickname: persona.nickname, avatar: persona.avatarId };
     this.renderPending();
     const generation = new ChatGeneration();
     this.generation = generation;
@@ -514,17 +582,18 @@ struct AIChat {
           this.controller.runJavaScript(`window.updateReply(${JSON.stringify(part)})`)
             .catch(() => this.renderFailed = true);
         }
-      }, images, enabledTools());
+      }, images, enabledTools(), files);
       if (id !== this.chatId) return;
       this.asking = false;
       if (!reply) {
         this.clearReply();
         return;
       }
-      const turn: ChatTurn = { question: question, images, answer: reply.answer, reasoning: reply.reasoning };
+      const turn: ChatTurn = { question: question, images, files, answer: reply.answer, reasoning: reply.reasoning };
       const initialTitle = id ? '' : this.chatTitle;
       const saved = await aiChatStore.append(id, turn, persona, initialTitle);
       this.attachments = [];
+      this.files = [];
       if (!id && !initialTitle && !generation.cancelled && UnifiedPreferences.getBoolSync(CHAT_AUTO_TITLE_KEY, false)) {
         chatProviders.summarizeTitle(provider, turn)
           .then(async (title: string) => {
@@ -546,7 +615,7 @@ struct AIChat {
       const message = this.asking ? (error as Error).message : '对话保存失败，请重试';
       this.getUIContext().getPromptAction().showToast({ message: message });
     } finally {
-      if (this.disposed) discardImages(this.attachments);
+      if (this.disposed) this.discardDraftAttachments();
       this.generation = undefined;
       this.pendingTurn = undefined;
       this.asking = false;
@@ -733,7 +802,7 @@ struct AIChat {
           this.formulaBar()
         }
         Column() {
-          if (this.attachments.length && !this.saving) {
+          if ((this.attachments.length || this.files.length) && !this.saving) {
             this.attachmentBar()
           }
           TextArea({ text: this.draft, controller: this.input, placeholder: '输入问题…' })
@@ -761,23 +830,32 @@ struct AIChat {
               if (this.formulaMode) this.preview();
             })
           Row({ space: 8 }) {
-            Button('ƒx', { type: ButtonType.Circle })
+            Button({ type: ButtonType.Circle }) {
+              Image($r('app.media.fx'))
+                .width(23.5)
+                .height(22)
+                .fillColor(this.formulaMode ? Color.White : $r('app.color.active_text'))
+            }
               .enabled(!this.saving)
               .width(40)
               .height(40)
-              .fontSize(18)
               .padding(0)
               .accessibilityText(this.formulaMode ? '关闭输入预览' : '插入公式或格式')
               .backgroundColor(this.formulaMode ? '#2459CA' : Color.Transparent)
-              .fontColor(this.formulaMode ? Color.White : $r('app.color.active_text'))
               .focusOnTouch(false)
               .onClick(() => this.toggleFormula())
-            if (this.provider?.multimodal) {
-              Button(this.picking ? '处理中' : '图片').height(40).fontSize(14).padding({ left: 8, right: 8 })
-                .backgroundColor(Color.Transparent).fontColor($r('app.color.active_text'))
-                .enabled(!this.saving && !this.picking && this.attachments.length < IMAGE_LIMIT)
-                .onClick(() => this.chooseImages())
+            Button({ type: ButtonType.Circle }) {
+              Image($r('app.media.add'))
+                .width(22)
+                .height(22)
             }
+              .enabled(!this.saving && !this.picking)
+              .width(40)
+              .height(40)
+              .accessibilityText('添加图片或文件')
+              .backgroundColor(Color.Transparent)
+              .focusOnTouch(false)
+              .bindMenu(this.attachMenu())
             Text(this.provider ? this.provider.name : '请先选择模型提供商')
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               .fontSize(12).fontColor(this.provider ? $r('app.color.transparent_text') : $r('app.color.red'))
@@ -790,7 +868,7 @@ struct AIChat {
               .fontColor(Color.White)
               .backgroundColor('#2459CA')
               .enabled(this.asking || (!!this.provider && this.providerReady && this.personasReady && !this.picking &&
-                (this.attachments.length > 0 ? this.provider.multimodal : this.draft.trim().length > 0)))
+                (this.attachments.length > 0 ? this.provider.multimodal : this.files.length > 0 || this.draft.trim().length > 0)))
               .onClick(() => {
                 if (this.asking) this.generation?.stop();
                 else this.send(this.draft);
@@ -806,7 +884,7 @@ struct AIChat {
       .width('100%').constraintSize({ maxWidth: 760 }).height('100%')
       .padding({ left: 16, right: 16, bottom: 12 })
     }
-    .title({ main: this.chatTitle || '新对话', sub: this.personas[0].nickname })
+    .title({ main: this.chatTitle || '新对话', sub: `与 ${this.personas[0].nickname} 聊天` })
     .bindContentCover($$this.showViewer, this.imageViewer(), {
       modalTransition: ModalTransition.ALPHA, backgroundColor: Color.Transparent, enableSafeArea: true
     })

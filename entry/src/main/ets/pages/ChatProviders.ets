@@ -271,10 +271,7 @@ struct ChatProviders {
             .accessibilityText('查看思考模式的参数区别')
             .onClick(() => this.showThinkingHint = !this.showThinkingHint)
             .bindPopup(this.showThinkingHint, {
-              message: '请按接口支持的参数选择。\n\n' +
-                'DeepSeek 用 thinking.type 控制开关，开启传 "enabled"，关闭传 "disabled"。\n\n' +
-                '千问用 enable_thinking 控制开关，开启传 true，关闭传 false。\n\n' +
-                'OpenAI 用 reasoning_effort 调节推理强度，开启传 "medium"（中等），关闭传 "none"。',
+              message: '请按接口支持的参数选择。\nDeepSeek 用 thinking.type 控制开关，开启传 "enabled"，关闭传 "disabled"。\n千问用 enable_thinking 控制开关，开启传 true，关闭传 false。\nOpenAI 用 reasoning_effort 调节推理强度，开启传 "medium"（中等），关闭传 "none"。',
               placement: Placement.Top,
               onStateChange: (status) => {
                 this.showThinkingHint = status.isVisible;
