@@ -1,12 +1,15 @@
 :root {
   color-scheme: light dark;
   --surface: #fff;
-  --ink: #182431;
-  --accent: #2459ca;
+  --ink: #000;
+  --fill: #0040c0;
+  --on-fill: white;
+  --accent: var(--light-accent, #0040c0);
 }
 @media (prefers-color-scheme: dark) {
-  :root { --surface: #202128; --ink: #f5f5f5; --accent: #9ebeff; }
+  :root { --surface: #202128; --ink: #f5f5f5; --accent: var(--dark-accent, #9ebeff); }
 }
+html, body { background: transparent; }
 body { margin: 0; color: var(--ink); font: 16px/1.65 system-ui, sans-serif; }
 main { padding: 12px 0; }
 aside:not([hidden]) {
@@ -17,6 +20,8 @@ aside:not([hidden]) {
   min-height: 100vh;
   padding: 12px 0 4px;
 }
+.wallpaper aside:not([hidden]) { padding: 12px; background: var(--surface); border-radius: 20px; }
+.wallpaper .actions { background: var(--surface); border-radius: 20px; margin-top: 4px; }
 header { font-size: 14px; color: var(--accent); margin-bottom: 8px; }
 #draft:empty::before { content: '点按插入公式或格式，也可先选中文字'; opacity: .7; font-size: 14px; }
 article {
@@ -24,15 +29,15 @@ article {
   padding: 12px 14px;
   overflow-wrap: anywhere;
   background: var(--surface);
-  border-radius: 4px 18px 18px;
+  border-radius: 0 18px 18px;
 }
 .user {
   margin: 0 0 0 auto;
   width: fit-content;
   max-width: 88%;
-  background: #2459ca;
-  color: white;
-  border-radius: 18px 18px 4px;
+  background: var(--fill);
+  color: var(--on-fill);
+  border-radius: 18px 18px 0;
 }
 main > div + div { margin-top: 18px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; }
@@ -84,8 +89,8 @@ button:active { background: #8882; }
   height: 30px;
   border-radius: 50%;
   overflow: hidden;
-  background: #2459ca;
-  color: white;
+  background: var(--fill);
+  color: var(--on-fill);
 }
 .identity img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--surface); }
 .thinking { margin: 6px 0 10px; border-radius: 10px; background: #8881; font-size: 14px; }

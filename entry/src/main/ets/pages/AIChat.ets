@@ -1,3 +1,5 @@
+import BackgroundImage from '../utils/BgImageManager';
+import { chatAccent, chatInk, onChatAccent } from '../view/ChatTheme';
 import { enabledTools } from '../ai_tools/Registry';
 import { discardFiles, FILE_LIMIT, pickFiles } from '../utils/ChatFiles';
 import ImageViewer from '../view/ImageViewer';
@@ -138,7 +140,7 @@ struct AIChat {
                 discardFiles([item]);
                 this.files = this.files.filter((file: ChatFile, i: number) => i !== index);
               })
-          }.padding(10).borderRadius(12).backgroundColor('#12808080')
+          }.padding(10).borderRadius(12).backgroundColor($r('app.color.press_background'))
         }, (item: ChatFile, index: number) => index + ':' + item.name + ':' + item.text.length)
         ForEach(this.attachments, (item: ChatImage, index: number) => {
           Stack({ alignContent: Alignment.TopEnd }) {
@@ -337,7 +339,7 @@ struct AIChat {
     this.renameController = new CustomDialogController({
       builder: RenameDialog({
         name: this.chatTitle,
-        message: '请输入对话标题',
+        message: '让我看看…你们在聊什么？',
         onConfirm: (name: string) => {
           if (id !== this.chatId) return;
           const title = name.trim();
@@ -631,7 +633,7 @@ struct AIChat {
   welcome() {
     Column({ space: 12 }) {
       Image(this.personas[0].avatar || $r('app.media.AIZhuShou')).alt($r('app.media.AIZhuShou'))
-        .width(64).height(64).borderRadius(18).objectFit(ImageFit.Cover)
+        .width(64).height(64).borderRadius(32).objectFit(ImageFit.Cover)
         .onClick(() => this.managePersonas())
       Text(this.personas[0].nickname)
         .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -641,12 +643,25 @@ struct AIChat {
         Text('输入问题，开始对话')
           .fontSize(14).fontColor($r('app.color.transparent_text'))
       } else if (this.providerReady) {
-        Button('选择模型提供商')
+        Button('选择模型提供商').backgroundColor(chatAccent()).fontColor(onChatAccent())
           .onClick(() => this.pathStack.pushPath({ name: 'ChatProviders' }))
       }
     }
     .width('100%').constraintSize({ maxWidth: 480 })
-    .padding({ top: 36, bottom: 16 })
+    .padding({ top: BackgroundImage.showImage ? 16 : 36, bottom: 16, left: 12, right: 12 })
+    .margin({ top: BackgroundImage.showImage ? 20 : 0 })
+    .borderRadius(20)
+    .backgroundColor(BackgroundImage.showImage && BackgroundImage.blurLevel === undefined ?
+      $r('app.color.grid_background') : Color.Transparent)
+    .backgroundBlurStyle(BackgroundImage.blurLevel)
+    .clip(true)
+  }
+
+  private syncWebTheme(): void {
+    if (!this.ready) return;
+    const colors = [chatAccent(), onChatAccent(), chatInk(false), chatInk(true)];
+    this.controller.runJavaScript(`window.setChatTheme(${JSON.stringify(colors)}, ${BackgroundImage.showImage})`)
+      .catch(() => {}); // The local stylesheet also works while Web is reloading.
   }
 
   private async loadIcons(): Promise<void> {
@@ -688,8 +703,8 @@ struct AIChat {
               Button(section.title, { type: ButtonType.Normal })
                 .height(32).padding({ left: 12, right: 12 }).borderRadius(16)
                 .fontSize(14)
-                .fontColor(index === this.sectionIndex ? Color.White : $r('app.color.normal_text'))
-                .backgroundColor(index === this.sectionIndex ? '#2459CA' : Color.Transparent)
+                .fontColor(index === this.sectionIndex ? onChatAccent() : $r('app.color.normal_text'))
+                .backgroundColor(index === this.sectionIndex ? chatAccent() : Color.Transparent)
                 .focusOnTouch(false)
                 .onClick(() => this.selectSection(index))
             }
@@ -699,7 +714,7 @@ struct AIChat {
         .listDirection(Axis.Horizontal).scrollBar(BarState.Off)
         Button('完成').fontSize(14).height(32)
           .focusOnTouch(false)
-          .fontColor($r('app.color.active_text')).backgroundColor(Color.Transparent)
+          .fontColor(chatInk()).backgroundColor(Color.Transparent)
           .onClick(() => this.toggleFormula())
       }
       .width('100%').alignItems(VerticalAlign.Center)
@@ -741,14 +756,14 @@ struct AIChat {
       .width('100%').height(GRID_HEIGHT)
       Row() {
         Text(this.hintText || (this.activeSection() === FORMAT_SECTION ?
-          '首行可用于文字和公式，次行用于公式' : '蓝色部分可编辑，选中文字后可套用模板'))
-          .fontSize(12).fontColor($r('app.color.active_text'))
+          '首行可用于文字和公式，次行用于公式' : '高亮部分可编辑，选中文字后可套用模板'))
+          .fontSize(12).fontColor(chatInk())
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
         if (this.fields.length || formulaAt(this.draft, this.selectionStart, this.selectionEnd)) {
           Button(this.fields.length ? '下一项' : '移出公式')
             .fontSize(13).height(30).padding({ left: 8, right: 8 })
-            .fontColor($r('app.color.active_text')).backgroundColor(Color.Transparent)
+            .fontColor(chatInk()).backgroundColor(Color.Transparent)
             .focusOnTouch(false)
             .onClick(() => this.advanceFormula())
         }
@@ -756,6 +771,12 @@ struct AIChat {
       .width('100%').height(30)
     }
     .width('100%').enabled(!this.saving)
+    .padding(BackgroundImage.showImage ? 8 : 0)
+    .borderRadius(20)
+    .backgroundColor(BackgroundImage.showImage && BackgroundImage.blurLevel === undefined ?
+      $r('app.color.normal_background') : Color.Transparent)
+    .backgroundBlurStyle(BackgroundImage.blurLevel)
+    .clip(true)
   }
 
   build() {
@@ -763,18 +784,19 @@ struct AIChat {
       Column({ space: 10 }) {
         Stack() {
           Web({ src: $rawfile('chat/index.html'), controller: this.controller })
-            .width('100%').height('100%')
+            .width('100%').height('100%').borderRadius({ bottomLeft: 18, bottomRight: 18})
             .javaScriptAccess(true)
             .javaScriptProxy({
               object: this.actions, name: 'chatActions', methodList: ['perform'], controller: this.controller
             })
             .darkMode(WebDarkMode.Auto)
-            .backgroundColor($r('app.color.normal_background'))
+            .backgroundColor(Color.Transparent)
             .visibility(this.messages.length > 0 || this.formulaMode || (this.saving && !!this.pendingTurn)
               ? Visibility.Visible : Visibility.Hidden)
             .onPageBegin(() => this.ready = false)
             .onPageEnd(() => {
               this.ready = true;
+              this.syncWebTheme();
               this.renderFailed = false;
               this.render(this.messages, true);
               this.renderPending();
@@ -786,14 +808,15 @@ struct AIChat {
           if (this.loading) {
             LoadingProgress().width(36).height(36)
           } else if (this.loadFailed) {
-            Button('读取失败，点击重试').onClick(() => this.restore())
+            Button('读取失败，点击重试').backgroundColor(chatAccent()).fontColor(onChatAccent())
+              .onClick(() => this.restore())
           } else if (this.messages.length === 0 && !this.formulaMode && !(this.saving && this.pendingTurn)) {
             Scroll() {
               this.welcome()
             }
             .width('100%').height('100%').align(Alignment.Top)
           } else if (this.renderFailed) {
-            Button('对话加载失败，点击重试')
+            Button('对话加载失败，点击重试').backgroundColor(chatAccent()).fontColor(onChatAccent())
               .onClick(() => this.controller.refresh())
           }
         }
@@ -834,18 +857,19 @@ struct AIChat {
               Image($r('app.media.fx'))
                 .width(23.5)
                 .height(22)
-                .fillColor(this.formulaMode ? Color.White : $r('app.color.active_text'))
+                .fillColor(this.formulaMode ? onChatAccent() : chatInk())
             }
               .enabled(!this.saving)
               .width(40)
               .height(40)
               .padding(0)
               .accessibilityText(this.formulaMode ? '关闭输入预览' : '插入公式或格式')
-              .backgroundColor(this.formulaMode ? '#2459CA' : Color.Transparent)
+              .backgroundColor(this.formulaMode ? chatAccent() : Color.Transparent)
               .focusOnTouch(false)
               .onClick(() => this.toggleFormula())
             Button({ type: ButtonType.Circle }) {
               Image($r('app.media.add'))
+                .fillColor(chatInk())
                 .width(22)
                 .height(22)
             }
@@ -865,8 +889,8 @@ struct AIChat {
             Button(this.asking ? '停止生成' : '发送')
               .height(40)
               .fontSize(15)
-              .fontColor(Color.White)
-              .backgroundColor('#2459CA')
+              .fontColor(onChatAccent())
+              .backgroundColor(chatAccent())
               .enabled(this.asking || (!!this.provider && this.providerReady && this.personasReady && !this.picking &&
                 (this.attachments.length > 0 ? this.provider.multimodal : this.files.length > 0 || this.draft.trim().length > 0)))
               .onClick(() => {
@@ -879,12 +903,17 @@ struct AIChat {
         }
         .width('100%').padding(8).borderRadius(24)
         .enabled((!this.saving || this.asking) && !this.loading && !this.loadFailed)
-        .backgroundColor($r('app.color.grid_background'))
+        .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+        .backgroundBlurStyle(BackgroundImage.blurLevel)
+        .clip(true)
       }
       .width('100%').constraintSize({ maxWidth: 760 }).height('100%')
       .padding({ left: 16, right: 16, bottom: 12 })
     }
-    .title({ main: this.chatTitle || '新对话', sub: `与 ${this.personas[0].nickname} 聊天` })
+    .title({ main: this.chatTitle || '新对话', sub: `与 ${this.personas[0].nickname} 聊天` }, {
+      backgroundBlurStyle: BackgroundImage.blurLevel,
+      backgroundColor: BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : undefined
+    })
     .bindContentCover($$this.showViewer, this.imageViewer(), {
       modalTransition: ModalTransition.ALPHA, backgroundColor: Color.Transparent, enableSafeArea: true
     })
@@ -901,11 +930,12 @@ struct AIChat {
     } }, { value: '新对话', icon: $r('app.media.doc_plaintext_and_pencil'), action: () => {
       if (!this.saving) this.newChat();
     } }])
-    .backgroundColor($r('app.color.normal_background'))
+    .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
     })
     .onShown(() => {
+      this.syncWebTheme();
       this.loadProvider();
       this.loadPersonas();
     })

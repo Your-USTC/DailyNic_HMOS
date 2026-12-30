@@ -1,3 +1,4 @@
+import { chatInk } from '../view/ChatTheme';
 import { fileIo } from '@kit.CoreFileKit';
 import { webview } from '@kit.ArkWeb';
 import { FormulaKey, FormulaSection } from './ChatFormula';
@@ -18,7 +19,8 @@ export async function formulaIcons(context: Context, web: webview.WebviewControl
   const dark = (context.resourceManager.getColorSync($r('app.color.normal_text').id) & 0xffffff) > 0x808080;
   const path = context.cacheDir + '/formula-' + section.title + (dark ? '-dark' : '-light') + '.json';
   const templates = JSON.stringify(section.keys.map((key: FormulaKey) => key.tex));
-  const signature = 'v1:' + section.columns + ':' + templates;
+  const accent = chatInk(dark);
+  const signature = 'v2:' + accent + ':' + section.columns + ':' + templates;
   try {
     const saved = JSON.parse(await fileIo.readText(path)) as IconCache;
     if (saved.signature === signature && valid(saved.images, section.keys.length)) return saved.images;
@@ -26,7 +28,7 @@ export async function formulaIcons(context: Context, web: webview.WebviewControl
     // First use, evicted cache or interrupted write.
   }
   if (cancelled()) return [];
-  await web.runJavaScript(`void window.prepareFormulaIcons(${id},${templates},${dark},${section.columns})`);
+  await web.runJavaScript(`void window.prepareFormulaIcons(${id},${templates},${dark},${section.columns},${JSON.stringify(accent)})`);
   for (let attempt = 0; attempt < 50; attempt++) {
     if (cancelled()) return [];
     const raw = await web.runJavaScript(`JSON.stringify(window.readFormulaIcons(${id}))`);

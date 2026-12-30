@@ -1,8 +1,14 @@
+import { chatInk, chatAccent } from '../view/ChatTheme';
+import { ExceptionPrompt, MarginType } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import BackgroundImage from '../utils/BgImageManager';
 import { SimpleLink } from '../constants/Links';
 import { chatProviders } from '../utils/ChatProviders';
 import { Provider } from '../utils/ChatProtocol';
+import PasswordDialog from '../view/PasswordDialog';
+import accountInfoProvider from '../utils/Encryption';
+import { fillInformationJS } from '../utils/tools';
+import UnifiedPreferences, { PASSWORD_KEY, REMIND_KEY, UID_KEY } from '../utils/UnifyPreference';
 import {
   builtinProvider, keyStateLabel, parseDelivery, parseKeyPayload, usableKey, ustcChatModels,
   USTC_CONSOLE_KEYS_URL, USTC_CONSOLE_ORIGIN, UstcKeyRow
@@ -67,10 +73,24 @@ struct ChatUstcLogin {
   private bridge: UstcBridge = new UstcBridge();
   private pendingId: string = '';
   private disposed: boolean = false;
+  private haveTriedLogin: boolean = false;
+  private manual: boolean = false;
+  private dialogController: CustomDialogController = new CustomDialogController({
+    builder: PasswordDialog({
+      isFromSetting: false,
+      onConfirm: () => {
+        this.haveTriedLogin = true;
+        this.controller.runJavaScript(fillInformationJS);
+      }
+    }),
+    autoCancel: false
+  })
   @State private rows: UstcKeyRow[] = [];
   @State private choosing: boolean = false;
   @State private syncing: boolean = false;
-  @State private hint: string = '在下方网页完成统一身份认证登录后，账号下的 API Key 会自动列出。';
+  @State private guideShown: boolean = true;
+  @State private promptShown: boolean = false;
+  @State private promptText: string = '';
 
   aboutToAppear(): void {
     this.bridge.onKeys = (text: string): void => {
@@ -94,35 +114,81 @@ struct ChatUstcLogin {
     }
   }
 
-  private probe(): void {
-    if (this.syncing || this.disposed) return;
+  private tryAutoFill(): void {
+    if (this.haveTriedLogin || this.disposed) return;
+    if (!this.controller.getUrl().startsWith('https://id.ustc.edu.cn/cas/login')) return;
+    if (UnifiedPreferences.hasSync(UID_KEY) && UnifiedPreferences.hasSync(PASSWORD_KEY)) {
+      this.haveTriedLogin = true;
+      this.controller.runJavaScript(fillInformationJS);
+    } else if (UnifiedPreferences.getBoolSync(REMIND_KEY, true)) {
+      this.dialogController.open();
+    }
+  }
+
+  private probe(manual: boolean = false): void {
+    if (this.disposed) return;
+    if (this.syncing) {
+      if (manual) this.toast('正在同步，请稍候');
+      return;
+    }
+    if (manual) {
+      if (!this.onConsole()) {
+        this.error('请先在网页登录并进入 llm.ustc.edu.cn 控制台');
+        return;
+      }
+      this.promptShown = false;
+      this.manual = true;
+    }
     try {
-      this.controller.runJavaScript(PROBE_SCRIPT).catch(() => {
-        this.hint = '网页尚未就绪，请稍后重试。';
-      });
+      this.controller.runJavaScript(PROBE_SCRIPT).catch(() => this.probeFailed(manual));
     } catch {
-      this.hint = '网页尚未就绪，请稍后重试。';
+      this.probeFailed(manual);
+    }
+  }
+
+  private probeFailed(manual: boolean): void {
+    this.manual = false;
+    if (manual) this.error('网页尚未就绪，请稍后重试');
+  }
+
+  private error(message: string): void {
+    this.promptText = message;
+    this.promptShown = true;
+  }
+
+  private toast(message: ResourceStr): void {
+    this.getUIContext().getPromptAction().showToast({ message: message });
+  }
+
+  private goBack(): void {
+    if (this.controller.accessBackward()) {
+      this.controller.backward();
+    } else {
+      this.toast($r('app.string.already_first_page'));
     }
   }
 
   private receiveKeys(text: string): void {
     if (this.disposed || this.syncing || !this.onConsole()) return;
+    const manual: boolean = this.manual;
+    this.manual = false;
     const payload = parseKeyPayload(text);
     if (!payload.authed) {
-      this.hint = '尚未登录，请在下方网页完成统一身份认证。';
+      if (manual) this.error('尚未登录，请先在网页完成统一身份认证');
       return;
     }
     if (!payload.rows.length) {
-      this.hint = '这个账号下没有 API Key，请先在控制台「API Key 管理」里申请。';
+      if (manual) this.error('这个账号下没有 API Key，请先在控制台「API Key 管理」里申请');
       return;
     }
+    this.promptShown = false;
     this.rows = payload.rows;
     this.choosing = true;
-    this.hint = '已登录，请选择要使用的 API Key。';
   }
 
   private choose(row: UstcKeyRow): void {
     if (this.syncing) return;
+    this.promptShown = false;
     this.choosing = false;
     this.syncing = true;
     this.pendingId = row.id;
@@ -135,7 +201,7 @@ struct ChatUstcLogin {
 
   private fail(message: string): void {
     this.syncing = false;
-    this.hint = message;
+    this.error(message);
   }
 
   private async receiveDelivery(text: string): Promise<void> {
@@ -170,7 +236,7 @@ struct ChatUstcLogin {
   guideLink(label: string, url: string) {
     Text(label)
       .fontSize(14)
-      .fontColor($r('app.color.active_text'))
+      .fontColor(chatInk())
       .padding({ top: 4, bottom: 4, right: 14 })
       .onClick(() => this.pathStack.pushPath({ name: 'Webview', param: { title: label, url: url } as SimpleLink }))
   }
@@ -178,13 +244,22 @@ struct ChatUstcLogin {
   @Builder
   guide() {
     Column({ space: 6 }) {
-      Text('API 操作指引')
-        .fontSize(18)
-        .fontWeight(FontWeight.Bold)
-      Text('1. 在下方网页用统一身份认证登录 llm.ustc.edu.cn，校外请先连接校园 VPN。')
-      Text('2. 进入控制台「API Key 管理」，确认有一把「可查看」的 Key；没有就先申请。')
-      Text('3. 点右上角刷新，登录后会自动列出账号下的 Key，选中一把即写入内置提供商。')
-      Text('内置提供商固定使用 https://api.llm.ustc.edu.cn/v1/chat/completions，模型取这把 Key 授权的对话模型。')
+      Row() {
+        Text('API 操作指引')
+          .fontSize(18)
+          .fontWeight(FontWeight.Bold)
+          .layoutWeight(1)
+        Image($r('app.media.close'))
+          .width(28)
+          .height(28)
+          .padding(4)
+          .draggable(false)
+          .onClick(() => {
+            this.guideShown = false;
+          })
+      }
+      .width('100%')
+      Text('1. 在上方网页用统一身份认证登录，校外请先连接校园 VPN\n2. 进入控制台「API Key 管理」，确认有「可查看」的 Key，没有就先申请\n3. 会自动尝试获取 Key，如果没有弹窗，请点击右上角按钮手动获取\n密钥仅加密保存在本地，这一点你可以前往开源仓库查证。')
       Row() {
         this.guideLink('API 使用', 'https://llm.ustc.edu.cn/guide/api-usage/')
         this.guideLink('模型服务', 'https://llm.ustc.edu.cn/guide/models/')
@@ -194,90 +269,106 @@ struct ChatUstcLogin {
     .alignItems(HorizontalAlign.Start)
     .width('100%')
     .padding(16)
-    .borderRadius(16)
-    .backgroundColor($r('app.color.grid_background'))
-  }
-
-  @Builder
-  keyRow(row: UstcKeyRow) {
-    Column({ space: 5 }) {
-      Text(row.name || '未命名 Key')
-        .fontSize(17)
-        .fontWeight(FontWeight.Medium)
-        .maxLines(2)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-      Text(keyStateLabel(row))
-        .fontSize(14)
-        .fontColor($r('app.color.transparent_text'))
-    }
-    .alignItems(HorizontalAlign.Start)
-    .width('100%')
-    .padding(16)
-    .borderRadius(16)
-    .backgroundColor($r('app.color.grid_background'))
-    .opacity(usableKey(row) ? 1 : 0.5)
-    .enabled(usableKey(row))
-    .onClick(() => this.choose(row))
+    .borderRadius(20)
+    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+    .backgroundBlurStyle(BackgroundImage.blurLevel)
+    .clip(true)
   }
 
   @Builder
   keySheet() {
     Column({ space: 12 }) {
-      Text('选择 API Key')
-        .fontSize(24)
-        .fontWeight(FontWeight.Bold)
-        .margin({ left: 8 })
-      Text('只有状态正常且可查看完整密钥的 Key 能自动写入。')
-        .fontSize(14)
-        .fontColor($r('app.color.transparent_text'))
-        .margin({ left: 8 })
       ForEach(this.rows, (row: UstcKeyRow) => {
-        this.keyRow(row)
+        Column({ space: 5 }) {
+          Text(row.name || '未命名 Key')
+            .fontSize(17)
+            .fontWeight(FontWeight.Medium)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(keyStateLabel(row))
+            .fontSize(14)
+            .fontColor($r('app.color.transparent_text'))
+        }
+        .alignItems(HorizontalAlign.Start)
+        .width('100%')
+        .padding(16)
+        .borderRadius(20)
+        .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+        .backgroundBlurStyle(BackgroundImage.blurLevel)
+        .clip(true)
+        .opacity(usableKey(row) ? 1 : 0.5)
+        .enabled(usableKey(row))
+        .onClick(() => this.choose(row))
       }, (row: UstcKeyRow) => row.id + row.status + row.state + (row.reveal ? '1' : '0'))
     }
     .alignItems(HorizontalAlign.Start)
     .width('100%')
-    .padding({ top: 16, left: 16, right: 16, bottom: 24 })
+    .padding({ top: 8, left: 12, right: 12, bottom: 24 })
   }
 
   build() {
     NavDestination() {
       Column({ space: 12 }) {
-        this.guide()
-        Text(this.hint)
-          .fontSize(14)
-          .fontColor($r('app.color.transparent_text'))
-          .width('100%')
+        ExceptionPrompt({
+          options: {
+            icon: $r('app.media.exclamationmark_circle'),
+            tip: this.promptText,
+            marginType: MarginType.DEFAULT_MARGIN,
+            marginTop: 7,
+            isShown: this.promptShown
+          },
+          onTipClick: () => this.promptShown = false
+        })
         if (this.syncing) {
           Row({ space: 8 }) {
             LoadingProgress()
               .width(24)
               .height(24)
-              .color($r('app.color.pink'))
+              .color(chatAccent())
             Text('正在读取 Key 并同步模型…')
               .fontSize(14)
           }
           .width('100%')
+          .padding({ left: 16, right: 16 })
         }
-        Web({ src: USTC_CONSOLE_KEYS_URL, controller: this.controller })
-          .javaScriptProxy({
-            object: this.bridge,
-            name: 'ustcBridge',
-            methodList: ['keys', 'deliver'],
-            controller: this.controller,
-            asyncMethodList: []
-          })
-          .domStorageAccess(true)
-          .javaScriptAccess(true)
-          .width('100%')
-          .layoutWeight(1)
-          .onPageEnd(() => this.probe())
+        Stack({ alignContent: Alignment.Bottom }) {
+          Web({ src: USTC_CONSOLE_KEYS_URL, controller: this.controller })
+            .javaScriptProxy({
+              object: this.bridge,
+              name: 'ustcBridge',
+              methodList: ['keys', 'deliver'],
+              controller: this.controller,
+              asyncMethodList: []
+            })
+            .domStorageAccess(true)
+            .javaScriptAccess(true)
+            .width('100%')
+            .height('100%')
+            .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+            .onControllerAttached(() => {
+              this.controller.registerJavaScriptProxy(accountInfoProvider, 'infoProvider', ['getUID', 'getPassword'], []);
+            })
+            .onPageEnd(() => {
+              this.tryAutoFill();
+              this.probe();
+            })
+          if (this.guideShown) {
+            Column() {
+              this.guide()
+            }
+            .width('100%')
+            .padding({ left: 12, right: 12, bottom: 12 })
+          }
+        }
+        .width('100%')
+        .layoutWeight(1)
       }
       .width('100%')
       .height('100%')
-      .padding({ top: 12, left: 16, right: 16, bottom: 12 })
       .bindSheet($$this.choosing, this.keySheet(), {
+        title: { title: '选择一个 API Key', subtitle: '获取成功啦！' },
         height: SheetSize.MEDIUM,
+        preferType: SheetType.SIDE,
         showClose: true
       })
     }
@@ -285,7 +376,17 @@ struct ChatUstcLogin {
       backgroundBlurStyle: BackgroundImage.blurLevel,
       backgroundColor: BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : undefined
     })
-    .menus([{ value: '刷新', icon: $r('app.media.refresh'), action: () => this.probe() }])
+    .menus([
+      { value: $r('app.string.back_to_last_page'), icon: $r('app.media.back'), action: () => this.goBack() },
+      { value: '手动获取', icon: $r('app.media.cloud_download'), action: () => this.probe(true) },
+      {
+        value: '指引',
+        icon: $r('app.media.questionmark_circle'),
+        action: () => {
+          this.guideShown = true;
+        }
+      }
+    ])
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
     })

@@ -1,3 +1,4 @@
+import { chatInk, ChatActiveBadge } from '../view/ChatTheme';
 import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
@@ -178,7 +179,7 @@ struct ChatPersonas {
           .fontWeight(FontWeight.Medium)
         Text('从图库选择')
           .fontSize(14)
-          .fontColor($r('app.color.active_text'))
+          .fontColor(chatInk())
           .onClick(() => this.pickAvatar())
       }
       .alignItems(HorizontalAlign.Start)
@@ -281,13 +282,15 @@ struct ChatPersonas {
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         if (item.id === this.items[0].id) {
-          Text('使用中')
-            .fontSize(13)
-            .fontColor($r('app.color.active_text'))
+          ChatActiveBadge()
         }
       }
       .layoutWeight(1)
       .padding({ top: 14, bottom: 14 })
+      .stateStyles({
+        normal: { .backgroundColor(Color.Transparent) },
+        clicked: { .backgroundColor($r('app.color.press_background')) }
+      })
       .onClick(() => this.apply(item, 'activate'))
       if (item.id) {
         this.actionButton($r('app.media.edit'), '编辑' + item.nickname, () => this.edit(item.id))
@@ -295,8 +298,10 @@ struct ChatPersonas {
     }
     .width('100%')
     .padding({ left: 16, right: 16 })
-    .borderRadius(16)
-    .backgroundColor($r('app.color.grid_background'))
+    .borderRadius(20)
+    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+    .backgroundBlurStyle(BackgroundImage.blurLevel)
+    .clip(true)
   }
 
   build() {
@@ -313,12 +318,13 @@ struct ChatPersonas {
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)
-        .padding({ top: 12, left: 16, right: 16, bottom: 24 })
+        .padding({ top: 8, left: 12, right: 12, bottom: 24 })
       }
       .width('100%')
       .height('100%')
       .align(Alignment.Top)
       .enabled(!this.busy)
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
       .bindSheet($$this.showEditor, this.editorSheet(), {
         detents: [SheetSize.MEDIUM, SheetSize.LARGE],
         preferType: SheetType.CENTER,

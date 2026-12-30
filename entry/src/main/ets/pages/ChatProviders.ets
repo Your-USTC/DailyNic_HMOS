@@ -1,3 +1,4 @@
+import { chatAccent, onChatAccent, ChatActiveBadge } from '../view/ChatTheme';
 import { userAuth } from '@kit.UserAuthenticationKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { chatProviders } from '../utils/ChatProviders';
@@ -283,6 +284,7 @@ struct ChatProviders {
         Row() {
           Text('多模态（图片输入）').layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.multimodal })
+            .selectedColor(chatAccent())
             .onChange((value: boolean) => this.multimodal = value)
         }.width('100%')
         Text('开启后，当前消息及上下文中的图片会发送给此模型。请确认接口支持 image_url。')
@@ -362,18 +364,24 @@ struct ChatProviders {
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         if (item.id === this.active) {
-          Text('使用中').fontColor($r('app.color.active_text')).fontSize(13)
+          ChatActiveBadge()
         }
       }
       .layoutWeight(1)
       .padding({ top: 14, bottom: 14 })
+      .stateStyles({
+        normal: { .backgroundColor(Color.Transparent) },
+        clicked: { .backgroundColor($r('app.color.press_background')) }
+      })
       .onClick(() => this.selectProvider(item))
       this.actionButton($r('app.media.edit'), '编辑' + item.name, () => this.edit(item))
     }
     .width('100%')
     .padding({ left: 16, right: 16 })
-    .borderRadius(16)
-    .backgroundColor($r('app.color.grid_background'))
+    .borderRadius(20)
+    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+    .backgroundBlurStyle(BackgroundImage.blurLevel)
+    .clip(true)
   }
 
   build() {
@@ -387,27 +395,32 @@ struct ChatProviders {
             Text('USTC 大模型公共服务平台').fontSize(17).fontWeight(FontWeight.Medium)
             Text('内置提供商：接口地址固定，登录 llm.ustc.edu.cn 后自动获取 API Key 和这把 Key 授权的对话模型。')
               .fontSize(13).fontColor($r('app.color.transparent_text'))
-            Button('登录获取 Key 与模型')
+            Button('登录获取 Key 与模型').backgroundColor(chatAccent()).fontColor(onChatAccent())
               .onClick(() => this.openUstc())
           }
           .alignItems(HorizontalAlign.Start)
           .width('100%')
           .padding(16)
-          .borderRadius(16)
-          .backgroundColor($r('app.color.grid_background'))
+          .borderRadius(20)
+          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+          .backgroundBlurStyle(BackgroundImage.blurLevel)
+          .clip(true)
           ForEach(this.items, (item: Provider) => {
             this.providerRow(item)
           }, (item: Provider) => JSON.stringify(item))
           if (this.loadFailed && !this.busy) {
-            Button('重新加载').onClick(() => this.refresh())
+            Button('重新加载').backgroundColor(chatAccent()).fontColor(onChatAccent())
+              .onClick(() => this.refresh())
           } else if (!this.items.length && !this.busy) {
-            Button('添加提供商').onClick(() => this.edit(EMPTY_PROVIDER))
+            Button('添加提供商').backgroundColor(chatAccent()).fontColor(onChatAccent())
+              .onClick(() => this.edit(EMPTY_PROVIDER))
           }
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)
-        .padding({ top: 12, left: 16, right: 16, bottom: 24 })
+        .padding({ top: 8, left: 12, right: 12, bottom: 24 })
       }.height('100%').width('100%').align(Alignment.Top).enabled(!this.busy)
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
       .bindSheet($$this.editing, this.editorSheet(), {
         height: SheetSize.LARGE, preferType: SheetType.CENTER, showClose: false,
         enableOutsideInteractive: false, onDisappear: () => {

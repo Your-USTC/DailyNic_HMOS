@@ -1823,7 +1823,7 @@ struct Index {
               }
             }, {
               content: {
-                icon: $r('app.media.doc_plaintext_and_pencil'),
+                icon: $r('app.media.generate'),
                 action: (): void => this.openChat('')
               }
             }]

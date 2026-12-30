@@ -1,3 +1,5 @@
+import BackgroundImage from '../utils/BgImageManager';
+import { chatAccent, onChatAccent } from './ChatTheme';
 import { hostContext } from '../constants/BasicConstants';
 import { aiChatStore, CHAT_CHANGED, ChatSummary } from '../utils/AIChatStore';
 
@@ -59,7 +61,7 @@ export struct AIChatHistory {
   }
 
   build() {
-    List({ space: 10 }) {
+    List({ space: 12 }) {
       ListItem() {
         Text('对话历史').fontSize(16).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.normal_text')).margin({ top: 12, left: 4 })
@@ -70,7 +72,8 @@ export struct AIChatHistory {
         }
       } else if (this.failed) {
         ListItem() {
-          Button('历史记录读取失败，点击重试').onClick(() => this.refresh())
+          Button('历史记录读取失败，点击重试').backgroundColor(chatAccent()).fontColor(onChatAccent())
+            .onClick(() => this.refresh())
         }
       } else if (this.chats.length === 0) {
         ListItem() {
@@ -88,6 +91,10 @@ export struct AIChatHistory {
                   .fontSize(13).fontColor($r('app.color.transparent_text'))
               }
               .alignItems(HorizontalAlign.Start).layoutWeight(1).padding(16)
+              .stateStyles({
+                normal: { .backgroundColor(Color.Transparent) },
+                clicked: { .backgroundColor($r('app.color.press_background')) }
+              })
               .onClick(() => this.openChat(chat.id))
               Button({ type: ButtonType.Circle }) {
                 Image($r('app.media.trash_red')).width(18).height(18)
@@ -95,12 +102,15 @@ export struct AIChatHistory {
               .width(44).height(44).backgroundColor(Color.Transparent)
               .accessibilityText('删除对话').onClick(() => this.confirmDelete(chat))
             }
-            .padding({ right: 6 }).borderRadius(16).backgroundColor($r('app.color.grid_background'))
+            .padding({ right: 6 }).borderRadius(20)
+            .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+            .backgroundBlurStyle(BackgroundImage.blurLevel)
+            .clip(true)
           }
         }, (chat: ChatSummary) => `${chat.id}-${chat.count}-${chat.title}`)
       }
     }
-    .width('100%').height('100%').padding({ left: 16, right: 16 })
-    .contentStartOffset(12).contentEndOffset(80)
+    .width('100%').height('100%').padding({ left: 12, right: 12 })
+    .contentStartOffset(8).contentEndOffset(80)
   }
 }

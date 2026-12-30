@@ -3,12 +3,11 @@
 // Only the built-in templates are passed here. Keep the draft out of the icon cache.
 (() => {
   let current;
-  window.prepareFormulaIcons = async (id, templates, dark, columns) => {
+  window.prepareFormulaIcons = async (id, templates, dark, columns, accent) => {
     const job = current = { id, images: null };
     const sheet = document.createElement('div');
     sheet.style.cssText = 'position:fixed;left:-10000px;top:0;visibility:hidden;font-size:32px;line-height:1';
-    sheet.style.color = dark ? '#f5f5f5' : '#182431';
-    const accent = dark ? '#9ebeff' : '#2459ca';
+    sheet.style.color = dark ? '#f5f5f5' : '#000000';
     try {
       const cells = templates.map(template => {
         const cell = document.createElement('div');

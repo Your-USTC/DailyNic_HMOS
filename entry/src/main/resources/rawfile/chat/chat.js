@@ -2,6 +2,15 @@
 
 const log = document.querySelector('main');
 
+window.setChatTheme = ([fill, foreground, lightInk, darkInk], wallpaper) => {
+  const root = document.documentElement;
+  root.style.setProperty('--fill', fill);
+  root.style.setProperty('--on-fill', foreground);
+  root.style.setProperty('--light-accent', lightInk);
+  root.style.setProperty('--dark-accent', darkInk);
+  root.classList.toggle('wallpaper', wallpaper);
+};
+
 // texmath only matches `\[...\]` as a block rule, so inside a paragraph the escape rule turns it into `[`.
 texmath.rules.brackets.inline.push({
   name: 'math_inline_display',

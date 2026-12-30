@@ -75,7 +75,7 @@ export function isBuiltin(item: Provider): boolean {
 }
 
 export function builtinProvider(model: string): Provider {
-  return { id: USTC_ID_PREFIX + model, name: 'USTC 大模型 · ' + model, endpoint: USTC_ENDPOINT, model: model,
+  return { id: USTC_ID_PREFIX + model, name: 'USTC/' + model, endpoint: USTC_ENDPOINT, model: model,
     contextTurns: 0, thinkingMode: ThinkingMode.Unset, multimodal: true };
 }
 
@@ -84,10 +84,10 @@ export function usableKey(row: UstcKeyRow): boolean {
 }
 
 export function keyStateLabel(row: UstcKeyRow): string {
-  if (row.status !== 'active') return '已停用或已过期，无法使用';
-  if (row.state !== 'available') return '平台没有记录完整密钥，无法自动获取';
-  if (!row.reveal) return '这把 Key 不允许查看完整密钥';
-  return row.expires ? '可查看完整密钥 · 有效期至 ' + row.expires.slice(0, 10) : '可查看完整密钥';
+  if (row.status !== 'active') return '\udb80\udd0a 已停用或已过期，无法使用';
+  if (row.state !== 'available') return '\udb80\udd0a 网页没有记录完整密钥，无法自动获取';
+  if (!row.reveal) return '\udb80\udd0a 不被允许查看完整密钥';
+  return row.expires ? `\udb80\udc0f 有效期至 ${row.expires.slice(0, 10)}` : '\udb80\udc0f 可以使用';
 }
 
 export function parseKeyPayload(text: string): UstcKeyPayload {
