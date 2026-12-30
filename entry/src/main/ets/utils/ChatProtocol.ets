@@ -104,6 +104,28 @@ export interface ChatReply {
   reasoning?: string;
 }
 
+// Only completed tool results are replayed. Never feed cumulative UI text back to the model.
+export interface ChatCheckpoint {
+  config: string;
+  followup: Message[];
+  pending: ToolCall[];
+  pages: Message[];
+  rounds: number;
+  readSize: number;
+  imageSize: number;
+  pageCount: number;
+  reasoning: string;
+}
+
+export function cumulativeReply(previous: string, part: ChatReply): ChatReply {
+  const current = part.reasoning?.trim() || '';
+  return { answer: part.answer, reasoning: (previous && current ? previous + '\n\n' + current : previous || current) || undefined };
+}
+
+export function toolPreview(reply: ChatReply, mode: ThinkingMode): ChatReply {
+  return formatReply(reply.answer, reply.reasoning ?? '', mode, true);
+}
+
 export function chatBody(model: string, prompt: string, turns: ChatTurn[], question: string,
   contextTurns: number = 0, mode: ThinkingMode = ThinkingMode.Unset, stream: boolean = false,
   images: string[] = [], historyImages: string[][] = [], tools: ToolDefinition[] = [], followup: Message[] = []): string {
@@ -167,7 +189,7 @@ export function chatAnswer(body: string, mode: ThinkingMode = ThinkingMode.Unset
     if (message?.tool_calls?.length) {
       const calls = new ToolCalls();
       calls.append(message.tool_calls);
-      return toolReply(calls, message.content ?? '', message.reasoning_content ?? '', result.choices?.[0]?.finish_reason);
+      return toolReply(calls, message.content ?? '', message.reasoning_content || message.reasoning || '', result.choices?.[0]?.finish_reason);
     }
     if (typeof message?.content !== 'string') return undefined;
     const thoughts = typeof message.reasoning_content === 'string' ? message.reasoning_content.trim() : '';

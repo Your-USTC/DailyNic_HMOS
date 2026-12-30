@@ -59,6 +59,7 @@ button {
   place-items: center;
   cursor: pointer;
 }
+button.retry { width: auto; padding: 0 10px; }
 button svg {
   width: 20px;
   height: 20px;
@@ -115,7 +116,7 @@ pre { padding: 12px; font-size: .9em; }
 pre, table, section, .katex-display { overflow-x: auto; }
 table { display: block; border-collapse: collapse; }
 th, td { border: 1px solid #8886; padding: 5px 10px; }
-eq { display: inline-block; vertical-align: middle; max-width: 100%; overflow-x: auto; }
+eq { display: inline; overflow: visible; }
 eqn { display: block; }
 .katex-display { margin: 0; padding: 6px 0; }
 .katex { font-size: 1.06em; }

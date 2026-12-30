@@ -160,7 +160,13 @@ function turnPair(turn, avatarData) {
   pair.id = 'turn-' + turn.seq;
   const actions = document.createElement('div');
   actions.className = 'actions';
-  actions.append(actionButton('复制回答', 'copyAnswer', turn.seq),
+  if (turn.retry) {
+    const retry = actionButton(turn.retry === 'tools' ? '从上次工具结果重试' : '从原消息重试', 'retry', turn.seq);
+    retry.textContent = '已中断 · 重试';
+    actions.append(retry);
+  }
+  if (turn.answer) actions.append(actionButton('复制回答', 'copyAnswer', turn.seq));
+  actions.append(
     actionButton('重新生成回答', 'regenerate', turn.seq),
     actionButton('创建新分支', 'branch', turn.seq),
     actionButton('删除本轮', 'delete', turn.seq));
@@ -181,8 +187,12 @@ window.clearReply = () => {
 };
 
 window.renderTurn = (turn, avatar) => {
+  const expanded = pending?.panel?.open;
   window.clearReply();
-  document.getElementById('turn-' + turn.seq)?.replaceWith(turnPair(turn, avatar));
+  const pair = turnPair(turn, avatar);
+  document.getElementById('turn-' + turn.seq)?.replaceWith(pair);
+  const panel = pair.querySelector('details.thinking');
+  if (expanded && panel) panel.open = true;
 };
 
 window.startRegenerate = (seq, nickname, avatar) => {
@@ -190,6 +200,8 @@ window.startRegenerate = (seq, nickname, avatar) => {
   const pair = document.getElementById('turn-' + seq);
   const stale = pair?.querySelector('article.assistant');
   if (!stale) return;
+  // renderTurn rebuilds the actions from the saved result when generation ends.
+  pair.querySelector('.actions')?.remove();
   const node = reply({ nickname, answer: '' }, avatar);
   const body = document.createElement('div');
   node.append(body);

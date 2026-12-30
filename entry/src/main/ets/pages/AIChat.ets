@@ -30,6 +30,7 @@ const GRID_HEIGHT = KEY_HEIGHT * 2.6 + KEY_GAP * 2;
 // Keep document contents out of the WebView.
 function displayTurn(turn: SavedTurn): SavedTurn {
   return {
+    retry: turn.retry,
     seq: turn.seq, question: turn.question, answer: turn.answer, reasoning: turn.reasoning,
     nickname: turn.nickname, avatar: turn.avatar, images: turn.images,
     files: turn.files?.map((file: ChatFile): ChatFile => {
@@ -227,8 +228,8 @@ struct AIChat {
       this.copyText(action === 'copyQuestion' ? turn.question : turn.answer);
     } else if (action === 'branch') {
       this.createBranch(id, seq);
-    } else if (action === 'regenerate') {
-      this.regenerate(id, seq);
+    } else if (action === 'regenerate' || action === 'retry') {
+      this.regenerate(id, seq, action === 'retry');
     } else if (action === 'delete') {
       this.getUIContext().showAlertDialog({
         title: '删除这轮对话？',
@@ -284,7 +285,7 @@ struct AIChat {
     }
   }
 
-  private async regenerate(id: string, seq: number): Promise<void> {
+  private async regenerate(id: string, seq: number, retry: boolean): Promise<void> {
     const index = this.messages.findIndex((item: SavedTurn) => item.seq === seq);
     const turn = this.messages[index];
     const provider = this.provider;
@@ -297,18 +298,26 @@ struct AIChat {
     try {
       this.controller.runJavaScript(`window.startRegenerate(${seq}, ${JSON.stringify(persona.nickname)}, ` +
         `${JSON.stringify(persona.avatar)})`).catch(() => this.renderFailed = true);
+      const resume = retry ? await aiChatStore.retryData(id, seq) : '';
+      if (id !== this.chatId || generation.cancelled) return;
       const reply = await chatProviders.ask(provider, persona.prompt, this.messages.slice(0, index),
         turn.question, generation, (part: ChatReply) => {
           if (id !== this.chatId) return;
           this.controller.runJavaScript(`window.updateReply(${JSON.stringify(part)})`).catch(() => this.renderFailed = true);
-        }, turn.images, enabledTools(), turn.files);
-      if (id !== this.chatId || generation.cancelled || !reply) return;
+        }, turn.images, enabledTools(), turn.files, resume);
+      if (id !== this.chatId || !reply || (generation.interruption && !generation.checkpoint)) return;
+      if (generation.interruption && !generation.cancelled) {
+        this.getUIContext().getPromptAction().showToast({ message: generation.interruption });
+      }
       this.asking = false;
+      const data = generation.interruption ? generation.retryData() : '';
+      if (generation.interruption && !reply.answer && !reply.reasoning && data === 'start') return;
       const updated: SavedTurn = {
         seq: turn.seq, question: turn.question, images: turn.images, files: turn.files, answer: reply.answer,
+        retry: data && data !== 'start' ? 'tools' : data,
         reasoning: reply.reasoning, nickname: persona.nickname, avatar: persona.avatarId
       };
-      await aiChatStore.updateAnswer(id, updated);
+      await aiChatStore.updateAnswer(id, updated, data);
       if (id !== this.chatId) return;
       if (persona.avatarId) this.avatars[persona.avatarId] = persona.avatar;
       this.messages.splice(index, 1, updated);
@@ -318,8 +327,7 @@ struct AIChat {
       if (this.disposed) this.discardDraftAttachments();
       const current = this.messages[index];
       if (id === this.chatId && this.ready && current) {
-        // Re-render from stored state so a cancelled or failed run restores the previous answer.
-        this.controller.runJavaScript(`window.renderTurn(${JSON.stringify(current)}, ` +
+        this.controller.runJavaScript(`window.renderTurn(${JSON.stringify(displayTurn(current))}, ` +
           `${JSON.stringify(this.avatars[current.avatar] || '')})`).catch(() => this.renderFailed = true);
       }
       this.generation = undefined;
@@ -598,12 +606,16 @@ struct AIChat {
         this.clearReply();
         return;
       }
+      if (generation.interruption && !generation.cancelled) {
+        this.getUIContext().getPromptAction().showToast({ message: generation.interruption });
+      }
       const turn: ChatTurn = { question: question, images, files, answer: reply.answer, reasoning: reply.reasoning };
       const initialTitle = id ? '' : this.chatTitle;
-      const saved = await aiChatStore.append(id, turn, persona, initialTitle);
+      const saved = await aiChatStore.append(id, turn, persona, initialTitle,
+        generation.interruption ? generation.retryData() : '');
       this.attachments = [];
       this.files = [];
-      if (!id && !initialTitle && !generation.cancelled && UnifiedPreferences.getBoolSync(CHAT_AUTO_TITLE_KEY, false)) {
+      if (!id && !initialTitle && !generation.interruption && UnifiedPreferences.getBoolSync(CHAT_AUTO_TITLE_KEY, false)) {
         chatProviders.summarizeTitle(provider, turn)
           .then(async (title: string) => {
             if (title && UnifiedPreferences.getBoolSync(CHAT_AUTO_TITLE_KEY, false)) {

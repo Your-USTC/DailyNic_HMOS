@@ -25,6 +25,8 @@ export interface ChatTurn {
 }
 
 export interface SavedTurn extends ChatTurn {
+  // Only a marker is loaded with history. Tool data can include large PDF images.
+  retry?: string;
   seq: number;
   nickname: string;
   avatar: string;
@@ -117,7 +119,9 @@ class AIChatStore {
     const columns = await db.querySql('SELECT * FROM turns LIMIT 0');
     const migrate = !columns.columnNames.includes('images');
     const addFiles = !columns.columnNames.includes('files');
+    const addRetry = !columns.columnNames.includes('retry');
     columns.close();
+    if (addRetry) await db.executeSql("ALTER TABLE turns ADD COLUMN retry TEXT NOT NULL DEFAULT ''");
     if (addFiles) await db.executeSql("ALTER TABLE turns ADD COLUMN files TEXT NOT NULL DEFAULT '[]'");
     if (migrate) await db.executeSql("ALTER TABLE turns ADD COLUMN images TEXT NOT NULL DEFAULT '[]'");
     await db.executeSql('CREATE INDEX IF NOT EXISTS chat_order ON turns(chat, seq)');
@@ -207,7 +211,8 @@ class AIChatStore {
     });
   }
 
-  async append(id: string, turn: ChatTurn, persona: Persona, initialTitle: string = ''): Promise<AppendedTurn> {
+  async append(id: string, turn: ChatTurn, persona: Persona, initialTitle: string = '',
+    retry: string = ''): Promise<AppendedTurn> {
     const chat = id || util.generateRandomUUID();
     let seq = 0;
     await this.write(async (tx: relationalStore.Transaction) => {
@@ -215,7 +220,7 @@ class AIChatStore {
       seq = await tx.insert('turns', {
         chat: chat, question: turn.question, answer: turn.answer, reasoning: turn.reasoning ?? '', created: created,
         nickname: persona.nickname, avatar: persona.avatarId, images: JSON.stringify(turn.images ?? []),
-        files: JSON.stringify(turn.files ?? [])
+        files: JSON.stringify(turn.files ?? []), retry: retry
       });
       if (!id) {
         await tx.execute(`INSERT INTO chats (id, title, updatedAt, count, lastSeq, manualTitle)
@@ -230,15 +235,16 @@ class AIChatStore {
       }
     });
     hostContext().eventHub.emit(CHAT_CHANGED, '');
-    return { id: chat, turn: { seq: seq, question: turn.question, answer: turn.answer, reasoning: turn.reasoning,
+    return { id: chat, turn: { seq: seq, retry: retry && retry !== 'start' ? 'tools' : retry,
+      question: turn.question, answer: turn.answer, reasoning: turn.reasoning,
       nickname: persona.nickname, avatar: persona.avatarId, images: turn.images, files: turn.files } };
   }
 
-  async updateAnswer(id: string, turn: SavedTurn): Promise<void> {
+  async updateAnswer(id: string, turn: SavedTurn, retry: string = ''): Promise<void> {
     await this.write(async (tx: relationalStore.Transaction) => {
       const changed = await tx.execute(
-        'UPDATE turns SET answer = ?, reasoning = ?, nickname = ?, avatar = ? WHERE chat = ? AND seq = ?',
-        [turn.answer, turn.reasoning ?? '', turn.nickname, turn.avatar, id, turn.seq]);
+        'UPDATE turns SET answer = ?, reasoning = ?, nickname = ?, avatar = ?, retry = ? WHERE chat = ? AND seq = ?',
+        [turn.answer, turn.reasoning ?? '', turn.nickname, turn.avatar, retry, id, turn.seq]);
       if (changed !== 1) throw new Error('该轮对话已不存在');
       await this.pruneAvatars(tx);
     });
@@ -294,13 +300,32 @@ class AIChatStore {
     return { chats: result, hasMore: hasMore };
   }
 
+  async retryData(id: string, seq: number): Promise<string> {
+    const db = await this.database();
+    // Keep each result row below the RDB shared buffer limit.
+    const rows = await db.querySql(`WITH RECURSIVE chunks(pos) AS (
+      SELECT 1 UNION ALL SELECT pos + 200000 FROM chunks
+      WHERE pos + 200000 <= (SELECT length(retry) FROM turns WHERE chat = ? AND seq = ?)
+    ) SELECT substr(retry, pos, 200000) FROM turns, chunks WHERE chat = ? AND seq = ? ORDER BY pos`,
+      [id, seq, id, seq]);
+    try {
+      const parts: string[] = [];
+      while (rows.goToNextRow()) parts.push(rows.getString(0));
+      if (!parts.length || !parts[0]) throw new Error('重试记录已失效，请重新生成');
+      return parts.join('');
+    } finally {
+      rows.close();
+    }
+  }
+
   private async readTurns(db: relationalStore.RdbStore | relationalStore.Transaction, id: string): Promise<SavedTurn[]> {
-    const rows = await db.querySql('SELECT seq, question, answer, nickname, avatar, reasoning, images, files ' +
+    const rows = await db.querySql('SELECT seq, question, answer, nickname, avatar, reasoning, images, files, ' +
+      "CASE WHEN retry = '' THEN '' WHEN retry = 'start' THEN 'start' ELSE 'tools' END " +
       'FROM turns WHERE chat = ? ORDER BY seq', [id]);
     const result: SavedTurn[] = [];
     try {
       while (rows.goToNextRow()) {
-        result.push({ seq: rows.getLong(0), question: rows.getString(1), answer: rows.getString(2),
+        result.push({ seq: rows.getLong(0), retry: rows.getString(8), question: rows.getString(1), answer: rows.getString(2),
           nickname: rows.getString(3), avatar: rows.getString(4), reasoning: rows.getString(5),
           images: JSON.parse(rows.getString(6)) as ChatImage[], files: JSON.parse(rows.getString(7)) as ChatFile[] });
       }
@@ -328,8 +353,8 @@ class AIChatStore {
   async branch(id: string, seq: number): Promise<ChatBranch> {
     const branch: ChatBranch = { id: 'branch-' + util.generateRandomUUID(), turns: [] };
     await this.write(async (tx: relationalStore.Transaction) => {
-      await tx.execute(`INSERT INTO turns (chat, question, answer, created, nickname, avatar, reasoning, images, files)
-        SELECT ?, question, answer, created, nickname, avatar, reasoning, images, files FROM turns WHERE chat = ? AND seq <= ?
+      await tx.execute(`INSERT INTO turns (chat, question, answer, created, nickname, avatar, reasoning, images, files, retry)
+        SELECT ?, question, answer, created, nickname, avatar, reasoning, images, files, retry FROM turns WHERE chat = ? AND seq <= ?
         AND EXISTS (SELECT 1 FROM turns WHERE chat = ? AND seq = ?) ORDER BY seq`,
         [branch.id, id, seq, id, seq]);
       branch.turns = await this.readTurns(tx, branch.id);
