@@ -216,14 +216,11 @@ struct ChatPersonas {
           .fontColor($r('app.color.transparent_text'))
       }
       .width('100%')
-      TextArea({ text: this.prompt, placeholder: '例如，先给出提示，再逐步讲解解题思路。' })
+      TextArea({ text: this.prompt, placeholder: '例如：先给出提示，再逐步讲解解题思路 / 你是一只猫娘' })
         .width('100%')
         .height(160)
         .maxLength(8000)
         .onChange((value: string) => this.prompt = value)
-      Text('使用此人设发送消息时，提示词会一同发送给所选模型提供商。')
-        .fontSize(13)
-        .fontColor($r('app.color.transparent_text'))
     }
     .alignItems(HorizontalAlign.Start)
     .width('100%')
@@ -287,10 +284,6 @@ struct ChatPersonas {
       }
       .layoutWeight(1)
       .padding({ top: 14, bottom: 14 })
-      .stateStyles({
-        normal: { .backgroundColor(Color.Transparent) },
-        clicked: { .backgroundColor($r('app.color.press_background')) }
-      })
       .onClick(() => this.apply(item, 'activate'))
       if (item.id) {
         this.actionButton($r('app.media.edit'), '编辑' + item.nickname, () => this.edit(item.id))

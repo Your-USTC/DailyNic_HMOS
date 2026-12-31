@@ -100,6 +100,23 @@ button:active { background: #8882; }
   color: var(--on-fill);
 }
 .identity img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--surface); }
+.reply-status { display: flex; align-items: center; gap: .25em; color: var(--accent); }
+.reply-status span { margin-right: .2em; }
+.reply-status i {
+  width: .28em;
+  height: .28em;
+  border-radius: 50%;
+  background: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reply-status i { animation: reply-wave 1.4s ease-in-out infinite; opacity: .4; }
+  .reply-status i:nth-of-type(2) { animation-delay: .15s; }
+  .reply-status i:nth-of-type(3) { animation-delay: .3s; }
+}
+@keyframes reply-wave {
+  0%, 50%, 100% { transform: translateY(0); opacity: .4; }
+  25% { transform: translateY(-.22em); opacity: 1; }
+}
 .thinking { margin: 6px 0 10px; border-radius: 10px; background: #8881; font-size: 14px; }
 .thinking summary { padding: 10px 12px; cursor: pointer; color: var(--accent); user-select: none; }
 .thinking > div { padding: 0 12px 12px; opacity: .84; }

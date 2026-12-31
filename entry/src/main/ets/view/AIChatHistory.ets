@@ -244,7 +244,6 @@ export struct AIChatHistory {
     .padding(16).borderRadius(20)
     .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
-    .stateStyles({ clicked: { .backgroundColor($r('app.color.press_background')) } })
     .onClick(() => this.openChat(chat.id))
     .clip(true)
   }

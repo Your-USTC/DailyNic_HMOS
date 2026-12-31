@@ -385,7 +385,6 @@ struct ChatProviders {
     .backgroundBlurStyle(BackgroundImage.blurLevel)
     .clip(true)
     .onClick(() => this.selectProvider(item))
-    .stateStyles({ clicked: { .backgroundColor($r('app.color.press_background')) } })
   }
 
   build() {

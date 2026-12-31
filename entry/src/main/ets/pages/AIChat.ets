@@ -660,7 +660,7 @@ struct AIChat {
         .fontSize(24).fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.normal_text'))
       if (this.provider) {
-        Text('输入问题，开始对话')
+        Text('由于系统限制后台运行\n对话时请勿离开此页面')
           .fontSize(14).fontColor($r('app.color.transparent_text'))
       } else if (this.providerReady) {
         Button('选择模型提供商').backgroundColor(chatAccent()).fontColor(onChatAccent())
@@ -717,28 +717,23 @@ struct AIChat {
   @Builder
   formulaBar() {
     Column({ space: 6 }) {
-      Row({ space: 6 }) {
-        List({ space: 6 }) {
-          ForEach(FORMULA_SECTIONS, (section: FormulaSection, index: number) => {
-            ListItem() {
-              Button(section.title, { type: ButtonType.Normal })
-                .height(32).padding({ left: 12, right: 12 }).borderRadius(16)
-                .fontSize(14)
-                .fontColor(index === this.sectionIndex ? onChatAccent() : $r('app.color.normal_text'))
-                .backgroundColor(index === this.sectionIndex ? chatAccent() : Color.Transparent)
-                .focusOnTouch(false)
-                .onClick(() => this.selectSection(index))
-            }
-          }, (section: FormulaSection) => section.title)
-        }
-        .layoutWeight(1).height(32)
-        .listDirection(Axis.Horizontal).scrollBar(BarState.Off)
-        Button('完成').fontSize(14).height(32)
-          .focusOnTouch(false)
-          .fontColor(chatInk()).backgroundColor(Color.Transparent)
-          .onClick(() => this.toggleFormula())
+      List({ space: 6 }) {
+        ForEach(FORMULA_SECTIONS, (section: FormulaSection, index: number) => {
+          ListItem() {
+            Button(section.title, { type: ButtonType.Normal })
+              .height(32).padding({ left: 12, right: 12 }).borderRadius(16)
+              .fontSize(14)
+              .fontColor(index === this.sectionIndex ? onChatAccent() : $r('app.color.normal_text'))
+              .backgroundColor(index === this.sectionIndex ? chatAccent() : Color.Transparent)
+              .focusOnTouch(false)
+              .onClick(() => this.selectSection(index))
+          }
+        }, (section: FormulaSection) => section.title)
       }
-      .width('100%').alignItems(VerticalAlign.Center)
+      .width('100%').height(32)
+      .listDirection(Axis.Horizontal).scrollBar(BarState.Off)
+      .fadingEdge(true)
+
       Stack() {
         if (this.iconsLoading) {
           Row({ space: 8 }) {
@@ -776,8 +771,7 @@ struct AIChat {
       }
       .width('100%').height(GRID_HEIGHT)
       Row() {
-        Text(this.hintText || (this.activeSection() === FORMAT_SECTION ?
-          '首行可用于文字和公式，次行用于公式' : '高亮部分可编辑，选中文字后可套用模板'))
+        Text(this.hintText || '高亮部分可编辑，选中文字后可套用模板')
           .fontSize(12).fontColor(chatInk())
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
@@ -788,6 +782,10 @@ struct AIChat {
             .focusOnTouch(false)
             .onClick(() => this.advanceFormula())
         }
+        Button('完成').fontSize(14).height(32)
+          .focusOnTouch(false)
+          .fontColor(chatInk()).backgroundColor(Color.Transparent)
+          .onClick(() => this.toggleFormula())
       }
       .width('100%').height(30)
     }

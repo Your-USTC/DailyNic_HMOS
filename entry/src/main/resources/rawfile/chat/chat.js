@@ -274,15 +274,33 @@ window.startReply = (turn, avatar) => {
   window.scrollTo(0, document.documentElement.scrollHeight);
 };
 
+function replyStatus() {
+  const status = document.createElement('p');
+  status.className = 'reply-status';
+  status.setAttribute('role', 'status');
+  status.append(document.createElement('span'));
+  for (let i = 0; i < 3; i++) status.append(document.createElement('i'));
+  return status;
+}
+
 window.updateReply = turn => {
   if (!pending) return;
   const follow = atBottom();
   pending.panel = thinkingPanel(turn, pending.panel, true);
   if (pending.panel && !pending.panel.parentNode) pending.body.before(pending.panel);
-  const text = turn.answer || (turn.reasoning ? '思考中…' : '生成中…');
-  if (pending.text !== text) {
-    renderText(pending.body, text);
-    pending.text = text;
+  if (!turn.answer) {
+    if (!pending.status) {
+      pending.status = replyStatus();
+      pending.body.replaceChildren(pending.status);
+      pending.text = '';
+    }
+    const label = pending.status.firstElementChild;
+    const text = turn.reasoning ? '思考中' : '生成中';
+    if (label.textContent !== text) label.textContent = text;
+  } else if (pending.text !== turn.answer) {
+    renderText(pending.body, turn.answer);
+    pending.status = undefined;
+    pending.text = turn.answer;
   }
   if (follow) window.scrollTo(0, document.documentElement.scrollHeight);
 };
