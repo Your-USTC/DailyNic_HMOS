@@ -19,7 +19,7 @@ function limitLabel(usage: UstcKeyUsage): string {
   const parts: string[] = [];
   if (usage.rpmLimit !== null) parts.push('每分钟 ' + usage.rpmLimit + ' 次');
   if (usage.maxParallelRequests !== null) parts.push('最多 ' + usage.maxParallelRequests + ' 个并发');
-  return parts.length ? '正常 · ' + parts.join(' · ') : '正常';
+  return parts.length ? '（正常）' + parts.join('，') : '正常';
 }
 
 @Builder
@@ -35,7 +35,10 @@ function usageRow(label: string, value: string) {
 export function UstcUsageCard(params: UstcUsageCardParams) {
   Column({ space: 8 }) {
     Row() {
-      Text('今日用量').fontSize(15).fontWeight(FontWeight.Medium).layoutWeight(1)
+      Column() {
+        Text('用量详情').fontSize(17).fontWeight(FontWeight.Medium).width('100%')
+        Text('学校提供的额度仅供展示，实际免费使用').fontSize(12).width('100%')
+      }.layoutWeight(1)
       Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
         Image($r('app.media.refresh')).width(20).height(20).draggable(false)
       }
@@ -55,7 +58,7 @@ export function UstcUsageCard(params: UstcUsageCardParams) {
     } else if (params.error) {
       Text(params.error).fontSize(14).fontColor($r('app.color.red'))
     } else if (params.usage) {
-      usageRow('今日花费', yuanLabel(params.usage.spend))
+      usageRow('花费额度', yuanLabel(params.usage.spend))
       usageRow('额度剩余', remainingLabel(params.usage))
       usageRow('重置时间', resetTimeLabel(params.usage.resetAt) || '—')
       usageRow('限流状态', limitLabel(params.usage))

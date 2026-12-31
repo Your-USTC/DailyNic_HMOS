@@ -18,6 +18,10 @@ export const SORT_OPTIONS: ChatSortOption[] = [
   { label: '按标题', order: 'title', icon: $r('app.media.files_name_drive') }
 ];
 
+function chatDate(date: Date): string {
+  return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
+}
+
 /** 对话历史数据源：配合 LazyForEach 按页懒创建卡片 */
 class ChatHistorySource implements IDataSource {
   private list: ChatSummary[] = [];
@@ -65,6 +69,22 @@ class ChatHistorySource implements IDataSource {
   }
 }
 
+class ChatGroup {
+  date: string;
+  source: ChatHistorySource;
+  collapsed: boolean;
+
+  constructor(date: string, source: ChatHistorySource, collapsed: boolean = false) {
+    this.date = date;
+    this.source = source;
+    this.collapsed = collapsed;
+  }
+}
+
+function chatKey(chat: ChatSummary): string {
+  return `${chat.id}-${chat.count}-${chat.title}-${chat.updatedAt}-${chat.snippet ?? ''}`;
+}
+
 @Component
 export struct AIChatHistory {
   openChat: (id: string) => void = () => {};
@@ -76,6 +96,7 @@ export struct AIChatHistory {
   @State private failed: boolean = false;
   @State private hasMore: boolean = false;
   @State private count: number = 0;
+  @State private groups: ChatGroup[] = [];
   private source: ChatHistorySource = new ChatHistorySource();
   private scroller: Scroller = new Scroller();
   private request: number = 0;
@@ -107,6 +128,58 @@ export struct AIChatHistory {
     });
   }
 
+  private toggleGroup(date: string): void {
+    this.groups = this.groups.map((group: ChatGroup) =>
+      group.date === date ? new ChatGroup(date, group.source, !group.collapsed) : group);
+  }
+
+  /** 每个日期复用独立数据源，跨页时只追加尾组。返回是否新增了可见内容。 */
+  private applyPage(page: ChatListPage, append: boolean, resetGroups: boolean = false): boolean {
+    this.count = (append ? this.count : 0) + page.chats.length;
+    this.hasMore = page.hasMore && page.chats.length > 0;
+    if (SORT_OPTIONS[this.sortIndex].order === 'title') {
+      this.groups = [];
+      if (append) {
+        this.source.append(page.chats);
+      } else {
+        this.source.reload(page.chats);
+      }
+      return true;
+    }
+
+    const byDate = new Map<string, ChatSummary[]>();
+    for (const chat of page.chats) {
+      const date = chatDate(new Date(chat.updatedAt));
+      const items = byDate.get(date);
+      if (items) {
+        items.push(chat);
+      } else {
+        byDate.set(date, [chat]);
+      }
+    }
+
+    const previous = new Map<string, ChatGroup>();
+    for (const group of this.groups) {
+      previous.set(group.date, group);
+    }
+    const groups: ChatGroup[] = append ? this.groups.slice() : [];
+    let visible = false;
+    byDate.forEach((items: ChatSummary[], date: string) => {
+      const existing = previous.get(date);
+      if (append && existing) {
+        existing.source.append(items);
+        if (!existing.collapsed) visible = true;
+      } else {
+        const source = existing?.source ?? new ChatHistorySource();
+        source.reload(items);
+        groups.push(new ChatGroup(date, source, !resetGroups && (existing?.collapsed ?? false)));
+        visible = true;
+      }
+    });
+    this.groups = groups;
+    return visible;
+  }
+
   /** 从头加载第一页；搜索或排序变化时由 resetScroll 回到顶部 */
   private async reload(resetScroll: boolean, initial: boolean = false): Promise<void> {
     const request = ++this.request;
@@ -121,9 +194,7 @@ export struct AIChatHistory {
     try {
       const page = await this.query(0, PAGE_SIZE);
       if (request !== this.request) return;
-      this.source.reload(page.chats);
-      this.count = page.chats.length;
-      this.hasMore = page.hasMore;
+      this.applyPage(page, false, resetScroll);
     } catch {
       if (request === this.request) {
         this.failed = true;
@@ -137,7 +208,7 @@ export struct AIChatHistory {
 
   /** 对话增删改后重读已加载范围，保持滚动位置与已加载页数 */
   private async refreshLoaded(): Promise<void> {
-    const loaded = this.source.totalCount();
+    const loaded = this.count;
     if (loaded === 0) {
       this.reload(false, this.loading);
       return;
@@ -147,9 +218,7 @@ export struct AIChatHistory {
     try {
       const page = await this.query(0, loaded);
       if (request !== this.request) return;
-      this.source.reload(page.chats);
-      this.count = page.chats.length;
-      this.hasMore = page.hasMore;
+      this.applyPage(page, false);
       this.failed = false;
     } catch {
       if (request === this.request) {
@@ -161,14 +230,15 @@ export struct AIChatHistory {
   private async loadMore(): Promise<void> {
     if (this.loading || this.loadingMore || !this.hasMore || this.failed) return;
     const request = this.request;
-    const offset = this.source.totalCount();
+    let visible = false;
     this.loadingMore = true;
     try {
-      const page = await this.query(offset, PAGE_SIZE);
-      if (request !== this.request) return;
-      this.source.append(page.chats);
-      this.count = this.source.totalCount();
-      this.hasMore = page.hasMore;
+      // 整页都属于已折叠的日期时，继续寻找下一组。
+      do {
+        const page = await this.query(this.count, PAGE_SIZE);
+        if (request !== this.request) return;
+        visible = this.applyPage(page, true);
+      } while (this.hasMore && !visible);
     } catch {
       if (request === this.request) {
         this.getUIContext().getPromptAction().showToast({ message: '历史记录读取失败，请重试' });
@@ -216,8 +286,23 @@ export struct AIChatHistory {
 
   private timestamp(time: number): string {
     const date = new Date(time);
-    return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ` +
+    return `${chatDate(date)} ` +
       `${date.getHours()}:${date.getMinutes().toString().padStart(2, '0')}`;
+  }
+
+  @Builder
+  dateHeader(header: ChatGroup) {
+    Row({ space: 8 }) {
+      Text(header.date).fontSize(15).fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.normal_text')).layoutWeight(1)
+      Image($r('sys.media.ohos_ic_public_arrow_right'))
+        .width(16).height(16).fillColor($r('app.color.transparent_text'))
+        .rotate({ angle: header.collapsed ? 0 : 90 })
+    }
+    .width('100%').height(44).padding({ left: 16, right: 16 })
+    .backgroundColor($r('app.color.grid_background'))
+    .accessibilityText(`${header.collapsed ? '展开' : '折叠'}${header.date}的对话`)
+    .onClick(() => this.toggleGroup(header.date))
   }
 
   @Builder
@@ -241,9 +326,7 @@ export struct AIChatHistory {
       .width(40).height(40)
       .accessibilityText('删除对话').onClick(() => this.confirmDelete(chat))
     }
-    .padding(16).borderRadius(20)
-    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
-    .backgroundBlurStyle(BackgroundImage.blurLevel)
+    .padding(16)
     .onClick(() => this.openChat(chat.id))
     .clip(true)
   }
@@ -270,11 +353,33 @@ export struct AIChatHistory {
           .fontColor($r('app.color.transparent_text')).fontSize(14).padding(12)
       } else {
         List({ space: 8, scroller: this.scroller }) {
-          LazyForEach(this.source, (chat: ChatSummary) => {
-            ListItem() {
-              this.chatCard(chat)
-            }
-          }, (chat: ChatSummary) => `${chat.id}-${chat.count}-${chat.title}-${chat.updatedAt}-${chat.snippet ?? ''}`)
+          if (this.groups.length > 0) {
+            ForEach(this.groups, (group: ChatGroup) => {
+              ListItemGroup({ header: this.dateHeader(group) }) {
+                if (!group.collapsed) {
+                  LazyForEach(group.source, (chat: ChatSummary) => {
+                    ListItem() {
+                      this.chatCard(chat)
+                    }
+                  }, chatKey)
+                }
+              }
+              .divider({ strokeWidth: 0.6, color: $r('sys.color.comp_divider'), startMargin: 16, endMargin: 16 })
+              .backgroundColor($r('app.color.grid_background'))
+              .borderRadius(20)
+              .clip(true)
+            }, (group: ChatGroup) => `${group.date}-${group.collapsed}`)
+          } else {
+            LazyForEach(this.source, (chat: ChatSummary) => {
+              ListItem() {
+                this.chatCard(chat)
+              }
+              .borderRadius(20)
+              .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+              .backgroundBlurStyle(BackgroundImage.blurLevel)
+              .clip(true)
+            }, chatKey)
+          }
 
           if (this.loadingMore) {
             ListItem() {
@@ -297,6 +402,7 @@ export struct AIChatHistory {
         }
         .width('100%')
         .layoutWeight(1)
+        .sticky(StickyStyle.Header)
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
         .contentEndOffset(80)
