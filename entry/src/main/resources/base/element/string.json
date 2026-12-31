@@ -365,6 +365,14 @@
       "value": "应用更改"
     },
     {
+      "name": "title_bar_appearance",
+      "value": "标题栏外观"
+    },
+    {
+      "name": "title_bar_default",
+      "value": "保持默认"
+    },
+    {
       "name": "change_dark_light_mode",
       "value": "更改深浅色模式"
     },

@@ -229,6 +229,7 @@ class BackgroundImage {
   @Trace effectiveBrightness: number = 1; // 实际显示亮度，深色模式自动调节后可能小于手动亮度
   @Trace avgBrightness: number = -1; // 图片平均亮度（0-255），-1表示未测量
   @Trace darkMode: boolean = false; // 是否处于深色模式，init/syncDarkMode时确定
+  @Trace titleBarMode: ThemeColorMode = ThemeColorMode.SYSTEM;
   @Trace colorMode: number = ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
 
   /**
@@ -255,6 +256,7 @@ class BackgroundImage {
     this.restoreCustomPreset();
     this.autoDecBright = UnifiedPreferences.getBoolSync('AutoDecBright', true);
     this.avgBrightness = UnifiedPreferences.getNumberSync('ImageAvgBrightness', -1);
+    this.titleBarMode = UnifiedPreferences.getNumberSync('TitleBarMode', ThemeColorMode.SYSTEM);
     this.colorMode = UnifiedPreferences.getNumberSync('ColorMode', ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
     this.avatarPath = UnifiedPreferences.getSync('AvatarPath', '');
 

@@ -37,7 +37,7 @@ import ItemData from '../view/SettingsComponent'
 import display from '@ohos.display'
 import { WantAbility } from '../utils/WantAbility'
 import { currentAppVersion, initHostContext, deviceType, hostContext } from '../constants/BasicConstants'
-import { hdsMaterial, HdsNavigation, HdsNavigationTitleMode, HdsTabs, HdsTabsController, ScrollEffectType } from '@kit.UIDesignKit'
+import { hdsMaterial, HdsNavigation, HdsNavigationTitleBarStyle, HdsNavigationTitleMode, HdsTabs, HdsTabsController, ScrollEffectType } from '@kit.UIDesignKit'
 import accountInfoProvider from '../utils/Encryption'
 import { LinkSet, LINK, MultiLink } from '../constants/Links'
 import { pushIndexPage, pushNewUrl } from '../utils/PageRouter'
@@ -144,6 +144,21 @@ struct Index {
       return '下午好';
     }
     return '晚上好';
+  }
+
+  private titleBarStyle(): HdsNavigationTitleBarStyle | undefined {
+    const dark = BackgroundImage.titleBarMode === ThemeColorMode.DARK;
+    if (BackgroundImage.titleBarMode === ThemeColorMode.SYSTEM)
+      return undefined;
+    const foreground = dark ? '#FFFFFF' : '#000000';
+    return {
+      // GRADIENT_BLUR 使用此颜色绘制渐变，未指定时会跟随系统主题。
+      backgroundStyle: { backgroundColor: dark ? '#99000000' : '#99FFFFFF' },
+      contentStyle: {
+        titleStyle: { mainTitleColor: foreground },
+        menuStyle: { iconColor: foreground, textColor: foreground }
+      }
+    };
   }
 
   /**
@@ -540,19 +555,28 @@ struct Index {
   private scrollerForList: Scroller = new Scroller();
   private scrollerForTitle: Scroller = new Scroller();
 
+  private categoryColor(selected: boolean): ResourceColor {
+    const dark = BackgroundImage.titleBarMode === ThemeColorMode.DARK;
+    if (BackgroundImage.titleBarMode === ThemeColorMode.SYSTEM)
+      return selected ? presetColor[BackgroundImage.themeColor].accentColor : $r('app.color.normal_text');
+    if (selected)
+      return dark ? '#FFFFFF' : '#000000';
+    return dark ? '#CCFFFFFF' : '#CC000000';
+  }
+
   @Builder listBuilder() {
     Row() {
       List({ space: 16, scroller: this.scrollerForTitle }) {
         ListItem() {
           Column() {
             Text($r('app.string.ZuiChangFangWen'))
-              .fontColor(this.currentListIndex === 0 ? presetColor[BackgroundImage.themeColor].accentColor : $r('app.color.normal_text'))
+              .fontColor(this.categoryColor(this.currentListIndex === 0))
               .fontSize('16fp')
               .fontWeight(this.currentListIndex === 0 ? FontWeight.Bold : FontWeight.Normal)
               .margin({ top: '15vp' })
 
             Divider()
-              .color(presetColor[BackgroundImage.themeColor].accentColor)
+              .color(this.categoryColor(true))
               .strokeWidth(2)
               .width(`${this.getUIContext().getMeasureUtils().measureText({ textContent: $r('app.string.ZuiChangFangWen'), fontSize: '16fp' })}px`)
               .margin({ top: '4vp' })
@@ -569,13 +593,13 @@ struct Index {
           ListItem() {
             Column() {
               Text(item.title)
-                .fontColor(this.currentListIndex === index + 1 ? presetColor[BackgroundImage.themeColor].accentColor : $r('app.color.normal_text'))
+                .fontColor(this.categoryColor(this.currentListIndex === index + 1))
                 .fontSize('16fp')
                 .fontWeight(this.currentListIndex === index + 1 ? FontWeight.Bold : FontWeight.Normal)
                 .margin({ top: '15vp' })
 
               Divider()
-                .color(presetColor[BackgroundImage.themeColor].accentColor)
+                .color(this.categoryColor(true))
                 .strokeWidth(2)
                 .width(`${this.getUIContext().getMeasureUtils().measureText({ textContent: item.title, fontSize: '16fp' })}px`)
                 .margin({ top: '4vp' })
@@ -616,25 +640,28 @@ struct Index {
    * 功能页标题栏底部区域：默认分类栏，点标题栏按钮切换为搜索框
    */
   @Builder functionTitleArea() {
-    if (this.functionSearchMode) {
-      Column() {
-        Search({ value: this.searchText, placeholder: $r('app.string.search_function_placeholder') })
-          .id('functionSearch')
-          .width('100%')
-          .height(40)
-          .borderRadius(20)
-          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
-          .backgroundBlurStyle(BackgroundImage.blurLevel)
-          .onChange((value: string) => {
-            this.searchText = value;
-            this.searchResults = doSearch(value);
-          })
+    WithTheme({ colorMode: BackgroundImage.titleBarMode }) {
+      if (this.functionSearchMode) {
+        Column() {
+          Search({ value: this.searchText, placeholder: $r('app.string.search_function_placeholder') })
+            .id('functionSearch')
+            .width('100%')
+            .height(40)
+            .borderRadius(20)
+            .backgroundColor(
+              BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+            .backgroundBlurStyle(BackgroundImage.blurLevel, { colorMode: BackgroundImage.titleBarMode })
+            .onChange((value: string) => {
+              this.searchText = value;
+              this.searchResults = doSearch(value);
+            })
+        }
+        .height('59vp')
+        .padding({ left: '10vp', right: '10vp' })
+        .justifyContent(FlexAlign.Center)
+      } else {
+        this.listBuilder()
       }
-      .height('59vp')
-      .padding({ left: '10vp', right: '10vp' })
-      .justifyContent(FlexAlign.Center)
-    } else {
-      this.listBuilder()
     }
   }
 
@@ -1724,7 +1751,7 @@ struct Index {
         .height(40)
         .borderRadius(20)
         .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
-        .backgroundBlurStyle(BackgroundImage.blurLevel)
+        .backgroundBlurStyle(BackgroundImage.blurLevel, { colorMode: BackgroundImage.titleBarMode })
         .onChange((value: string) => {
           this.aiSearchText = value;
         })
@@ -1738,7 +1765,7 @@ struct Index {
       .width(40)
       .height(40)
       .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
-      .backgroundBlurStyle(BackgroundImage.blurLevel)
+      .backgroundBlurStyle(BackgroundImage.blurLevel, { colorMode: BackgroundImage.titleBarMode })
       .accessibilityText(`排序：${SORT_OPTIONS[this.aiSortIndex].label}`)
       .bindMenu(this.aiSortMenu())
     }
@@ -1903,6 +1930,7 @@ struct Index {
           } : undefined)
         },
         style: {
+          originalStyle: this.titleBarStyle(),
           scrollEffectOpts: {
             enableScrollEffect: false,
             scrollEffectType: ScrollEffectType.GRADIENT_BLUR

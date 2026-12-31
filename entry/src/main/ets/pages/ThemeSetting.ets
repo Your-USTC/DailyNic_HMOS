@@ -98,6 +98,10 @@ struct ThemeSetting {
   @State showWarning: boolean = false;
 
   @State colorMode: number = BackgroundImage.colorMode;
+  @State titleBarMode: ThemeColorMode = BackgroundImage.titleBarMode;
+  private readonly titleBarLabels: Resource[] = [
+    $r('app.string.title_bar_default'), $r('app.string.light'), $r('app.string.dark')
+  ];
   @State adaptSplit: number = UnifiedPreferences.getNumberSync('AdaptSplit', NavigationMode.Auto);
 
   @State selectedColor: number = BackgroundImage.themeColor;
@@ -540,6 +544,27 @@ struct ThemeSetting {
           .backgroundBlurStyle(BackgroundImage.blurLevel)
           .borderRadius(23)
 
+          Row() {
+            Text($r('app.string.title_bar_appearance'))
+              .fontSize(20)
+              .fontWeight(FontWeight.Bold)
+              .layoutWeight(1)
+            Select([
+              { value: this.titleBarLabels[ThemeColorMode.SYSTEM] },
+              { value: this.titleBarLabels[ThemeColorMode.LIGHT] },
+              { value: this.titleBarLabels[ThemeColorMode.DARK] }
+            ])
+              .selected(this.titleBarMode)
+              .value(this.titleBarLabels[this.titleBarMode])
+              .onSelect((index: number) => {
+                this.titleBarMode = index;
+              })
+          }
+          .width('100%')
+          .padding(16)
+          .backgroundBlurStyle(BackgroundImage.blurLevel)
+          .borderRadius(23)
+
           Column() {
             Row({ space: 5 }) {
               Image($r('app.media.rotate'))
@@ -881,6 +906,8 @@ struct ThemeSetting {
       if (this.pickedAvgBrightness >= 0)
         UnifiedPreferences.putSync('ImageAvgBrightness', this.pickedAvgBrightness, false);
     }
+    BackgroundImage.titleBarMode = this.titleBarMode;
+    UnifiedPreferences.putSync('TitleBarMode', this.titleBarMode, false);
     BackgroundImage.showImage = this.isShown;
     BackgroundImage.backgroundBlur = this.showBlurSlider;
     BackgroundImage.themeColor = this.selectedColor;
