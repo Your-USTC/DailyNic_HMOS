@@ -1317,7 +1317,7 @@ struct AIChat {
       action: () => this.openRenameDialog()
     }, { value: '对话设置', icon: $r('app.media.setting'), action: () => {
       if (!this.saving) this.pathStack.pushPath({ name: 'ChatSettings' });
-    } }, { value: '新对话', icon: $r('app.media.doc_plaintext_and_pencil'), action: () => {
+    } }, { value: '新对话', icon: $r('app.media.generate'), action: () => {
       if (!this.saving) this.newChat();
     } }])
     .backgroundColor(BackgroundImage.showImage ? Color.Transparent : $r('app.color.normal_background'))

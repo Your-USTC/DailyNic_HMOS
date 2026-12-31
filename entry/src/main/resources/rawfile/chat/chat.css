@@ -155,7 +155,13 @@ blockquote { border-left: 3px solid; padding-left: 12px; opacity: .85; }
 pre, :not(pre) > code { background: #8882; border-radius: 6px; padding: .12em .3em; }
 pre { padding: 12px; font-size: .9em; }
 pre, table, section, .katex-display { overflow-x: auto; }
-table { display: block; border-collapse: collapse; }
+table {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  white-space: nowrap;
+  border-collapse: collapse;
+}
 th, td { border: 1px solid #8886; padding: 5px 10px; }
 eq { display: inline; overflow: visible; }
 eqn { display: block; }
