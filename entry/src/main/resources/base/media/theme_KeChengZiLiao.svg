@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+<g fill="#4A90E2" fill-opacity="0.23"><rect x="5" y="11" width="37" height="29" rx="5"/></g>
+<g fill="#4A90E2" fill-opacity="0.52"><rect x="10" y="15" width="28" height="14" rx="3"/></g>
+<g fill="#4A90E2" fill-opacity="1"><path fill-rule="evenodd" d="M5 25V12Q5 7 10 7H18Q20 7 22 10L24 12H37Q42 12 42 17H10Q7 17 5 25Z"/><path fill-rule="evenodd" d="M4 25Q4 21 9 21H40Q45 21 44 26L41 37Q40 41 35 41H10Q6 41 6 37Z M28 27A1.5 1.5 0 0 0 28 30H36A1.5 1.5 0 0 0 36 27Z"/></g>
+</svg>

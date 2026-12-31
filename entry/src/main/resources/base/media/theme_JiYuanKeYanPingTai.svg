@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+<g fill="#4A90E2" fill-opacity="0.23"><rect x="2" y="2" width="44" height="44" rx="10"/></g>
+<g fill="#4A90E2" fill-opacity="0.52"><path fill-rule="evenodd" d="M2 12Q2 2 12 2H36Q46 2 46 12V36Q46 46 36 46H12Q2 46 2 36ZM4 12V36Q4 44 12 44H36Q44 44 44 36V12Q44 4 36 4H12Q4 4 4 12ZM6 24A10 10 0 0 1 20 14.84L18.4 18.5A6 6 0 0 0 10 24ZM21.4 15.6A10 10 0 0 1 26 24A6 6 0 0 0 37.3 26.8H35Q34 26.8 34 25.8V24Q34 23 35 23H42V33Q42 34 41 34H39Q38 34 38 33V32A10 10 0 0 1 22 24Q22 20.9 19.8 19.4Z"/></g>
+<g fill="#4A90E2" fill-opacity="1"><path fill-rule="evenodd" d="M6 24A2 2 0 0 1 10 24A6 6 0 0 0 18.4 29.5L20 33.16A10 10 0 0 1 6 24ZM19.8 28.6Q22 27 22 24A10 10 0 0 1 41.8 22H37.65A6 6 0 0 0 26 24A10 10 0 0 1 21.4 32.4Z"/></g>
+</svg>
