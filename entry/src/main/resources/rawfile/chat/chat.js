@@ -38,11 +38,11 @@ md.renderer.rules.link_open = () => '<span class="link">';
 md.renderer.rules.link_close = () => '</span>';
 md.renderer.rules.image = (tokens, i) => md.utils.escapeHtml(tokens[i].content);
 
-function bubble(role, text, label = role === 'preview' ? '输入预览' : '我') {
+function bubble(role, text, label = role === 'preview' ? '输入预览' : '我', finalAnswer = false) {
   const node = document.createElement('article');
   node.className = role;
   node.setAttribute('aria-label', label);
-  renderText(node, text);
+  renderText(node, text, finalAnswer);
   return node;
 }
 
@@ -72,9 +72,9 @@ function questionBubble(turn) {
   return node;
 }
 
-function renderText(node, text) {
+function renderText(node, text, finalAnswer = false) {
   try {
-    node.innerHTML = md.render(text);
+    node.innerHTML = md.render(finalAnswer ? joinHeadingMath(text) : text);
   } catch {
     node.textContent = text;
   }
@@ -148,9 +148,63 @@ function thinkingPanel(turn, panel, live = false) {
   return panel;
 }
 
+// A newline can end an ATX heading, or a standalone = or - inside math can
+// turn the preceding paragraph into a Setext heading before texmath runs.
+function joinHeadingMath(text) {
+  if (!/(?:\\[\[(]|\$)/.test(text) || !/^ {0,3}(?:#{1,6}[ \t]|(?:=+|-+)[ \t]*$)/m.test(text)) return text;
+  const source = text.replace(/\r\n?/g, '\n');
+  const blocks = [];
+  // Use Markdown's block boundaries so examples inside code fences stay literal.
+  md.block.parse(source, md, {}, blocks);
+  const lines = source.split('\n');
+  const offsets = [0];
+  for (const line of lines) offsets.push(offsets[offsets.length - 1] + line.length + 1);
+  const parts = [];
+  let cursor = 0;
+  const closing = { '\\[': '\\]', '\\(': '\\)', '$$': '$$', '$': '$' };
+  for (const block of blocks) {
+    if (block.type !== 'heading_open') continue;
+    const start = block.map[0];
+    const atx = block.markup.startsWith('#');
+    const boundary = atx ? start : block.map[1] - 1;
+    if (atx && !/^ {0,3}#{1,6}[ \t]/.test(lines[start])) continue;
+    if (!atx && !/^ {0,3}(?:=+|-+)[ \t]*$/.test(lines[boundary])) continue;
+    let open = '';
+    let offset = 0;
+    for (let i = start; i < lines.length; i++) {
+      const line = lines[i];
+      if (i > boundary && !open) break;
+      if (i > start && /^\s*$|^ {0,3}(?:#{1,6}(?:\s|$)|`{3,}|~{3,})/.test(line)) break;
+      // Skip inline code and escaped characters. Match double dollars first.
+      for (const match of line.matchAll(/(`+).*?\1|\\.|\$\$?/g)) {
+        const token = match[0];
+        const pos = offsets[i] + match.index;
+        if (pos < cursor) continue;
+        if (!open) {
+          if (!atx && i >= boundary) break;
+          if (!closing[token]) continue;
+          open = token;
+          offset = pos + token.length;
+        } else if (token === closing[open]) {
+          // Preserve real Setext headings unless the formula spans the underline.
+          if (offset < offsets[i] && (atx || i > boundary)) {
+            const body = source.slice(offset, pos).replace(/\n/g, ' ').trim();
+            if (body) {
+              parts.push(source.slice(cursor, offset), body);
+              cursor = pos;
+            }
+          }
+          open = '';
+        }
+      }
+    }
+  }
+  return cursor ? parts.join('') + source.slice(cursor) : text;
+}
+
 function reply(turn, avatarData, previousPanel) {
   const name = turn.nickname || 'AI 助手';
-  const node = bubble('assistant', turn.answer, name);
+  const node = bubble('assistant', turn.answer, name, !!turn.answer && !turn.retry);
   const heading = document.createElement('div');
   heading.className = 'identity';
   const avatar = document.createElement('span');
