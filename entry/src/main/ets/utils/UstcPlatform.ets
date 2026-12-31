@@ -1,8 +1,9 @@
 import { http } from '@kit.NetworkKit';
-import { Provider, ThinkingMode } from './ChatProtocol';
+import { DEFAULT_CONTEXT_TOKENS, Provider, ThinkingMode } from './ChatProtocol';
 
 export const USTC_ENDPOINT: string = 'https://api.llm.ustc.edu.cn/v1/chat/completions';
 export const USTC_MODELS_URL: string = 'https://api.llm.ustc.edu.cn/v1/models';
+export const USTC_KEY_INFO_URL: string = 'https://api.llm.ustc.edu.cn/key/info';
 export const USTC_CONSOLE_ORIGIN: string = 'https://llm.ustc.edu.cn';
 export const USTC_CONSOLE_KEYS_URL: string = 'https://llm.ustc.edu.cn/?workspace=keys&keyTab=issued';
 export const USTC_ID_PREFIX: string = 'ustc:';
@@ -34,6 +35,28 @@ export interface UstcDelivery {
   id: string;
   key: string;
   modes: UstcMode[];
+}
+
+export interface UstcKeyUsage {
+  spend: number;
+  maxBudget: number | null;
+  resetAt: string;
+  rpmLimit: number | null;
+  maxParallelRequests: number | null;
+  blocked: boolean;
+}
+
+interface RawKeyUsage {
+  spend?: number;
+  max_budget?: number | null;
+  budget_reset_at?: string;
+  rpm_limit?: number | null;
+  max_parallel_requests?: number | null;
+  blocked?: boolean;
+}
+
+interface RawKeyInfo {
+  info?: RawKeyUsage;
 }
 
 interface RawKeyRow {
@@ -76,7 +99,7 @@ export function isBuiltin(item: Provider): boolean {
 
 export function builtinProvider(model: string): Provider {
   return { id: USTC_ID_PREFIX + model, name: 'USTC/' + model, endpoint: USTC_ENDPOINT, model: model,
-    contextTurns: 0, thinkingMode: ThinkingMode.Unset, multimodal: true };
+    contextTurns: 0, contextTokens: DEFAULT_CONTEXT_TOKENS, thinkingMode: ThinkingMode.Unset, multimodal: true };
 }
 
 export function usableKey(row: UstcKeyRow): boolean {
@@ -156,4 +179,62 @@ export async function ustcChatModels(key: string, modes: UstcMode[]): Promise<st
   } finally {
     request.destroy();
   }
+}
+
+export function parseKeyUsage(text: string): UstcKeyUsage | undefined {
+  try {
+    const raw = JSON.parse(text) as RawKeyInfo;
+    const info = raw.info;
+    if (!info || typeof info.spend !== 'number') return undefined;
+    return {
+      spend: info.spend,
+      maxBudget: typeof info.max_budget === 'number' ? info.max_budget : null,
+      resetAt: typeof info.budget_reset_at === 'string' ? info.budget_reset_at : '',
+      rpmLimit: typeof info.rpm_limit === 'number' ? info.rpm_limit : null,
+      maxParallelRequests: typeof info.max_parallel_requests === 'number' ? info.max_parallel_requests : null,
+      blocked: info.blocked === true
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** 网关 key/info 是 API Key 身份唯一可读的用量与额度接口，spend 为当前日额度窗口内的花费 */
+export async function ustcKeyUsage(key: string): Promise<UstcKeyUsage> {
+  const request = http.createHttp();
+  try {
+    let response: http.HttpResponse;
+    try {
+      response = await request.request(USTC_KEY_INFO_URL, {
+        method: http.RequestMethod.GET,
+        header: { 'Authorization': 'Bearer ' + key, 'Accept': 'application/json' },
+        usingCache: false, connectTimeout: 15000, readTimeout: 30000
+      });
+    } catch {
+      throw new Error('无法连接学校平台，请检查网络或 iWAN');
+    }
+    if (response.responseCode === 401 || response.responseCode === 403) throw new Error('这把 Key 已失效或没有调用权限');
+    if (response.responseCode !== 200) throw new Error('获取用量失败（' + response.responseCode + '）');
+    const text: string = typeof response.result === 'string' ? String(response.result) : JSON.stringify(response.result);
+    const usage = parseKeyUsage(text);
+    if (!usage) throw new Error('获取用量失败，请稍后重试');
+    return usage;
+  } finally {
+    request.destroy();
+  }
+}
+
+export function yuanLabel(value: number): string {
+  const digits: string = Math.abs(value).toFixed(4).replace(/\.?0+$/, '');
+  return (value < 0 ? '-¥' : '¥') + digits;
+}
+
+/** 平台重置时间按北京时间展示 */
+export function resetTimeLabel(resetAt: string): string {
+  const time = Date.parse(resetAt);
+  if (!Number.isFinite(time)) return '';
+  const date = new Date(time + 8 * 3600 * 1000);
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ` +
+    `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
 }

@@ -12,12 +12,15 @@ export enum ThinkingMode {
   OpenAIOn = 6
 }
 
+export const DEFAULT_CONTEXT_TOKENS: number = 100000;
+
 export interface Provider {
   id: string;
   name: string;
   endpoint: string;
   model: string;
   contextTurns: number;
+  contextTokens: number;
   thinkingMode: ThinkingMode;
   multimodal: boolean;
 }
@@ -70,7 +73,12 @@ interface Thinking {
   type: string;
 }
 
+interface StreamOptions {
+  include_usage: boolean;
+}
+
 interface ChatRequest {
+  stream_options?: StreamOptions;
   tools?: ToolDefinition[];
   model: string;
   messages: Message[];
@@ -80,9 +88,19 @@ interface ChatRequest {
   reasoning_effort?: string;
 }
 
+interface CompletionUsage {
+  prompt_tokens?: number;
+}
+
 interface Completion {
+  usage?: CompletionUsage;
   choices?: Choice[];
   error?: Object;
+}
+
+function reportedTokens(result: Completion): number | undefined {
+  const count = result.usage?.prompt_tokens;
+  return typeof count === 'number' && Number.isSafeInteger(count) && count > 0 ? count : undefined;
 }
 
 interface Choice {
@@ -99,6 +117,7 @@ interface ReplyMessage {
 }
 
 export interface ChatReply {
+  promptTokens?: number;
   steps?: ChatStep[];
   calls?: ToolCall[];
   answer: string;
@@ -119,7 +138,7 @@ export interface ChatCheckpoint {
 }
 
 export function cumulativeReply(previous: ChatStep[], part: ChatReply): ChatReply {
-  return { answer: part.answer, reasoning: part.reasoning, steps: previous.concat(part.steps ?? []) };
+  return { promptTokens: part.promptTokens, answer: part.answer, reasoning: part.reasoning, steps: previous.concat(part.steps ?? []) };
 }
 
 export function toolPreview(reply: ChatReply, mode: ThinkingMode): ChatStep[] {
@@ -133,9 +152,106 @@ function completedSteps(part: ChatReply): ChatStep[] {
   return steps;
 }
 
+export function summarizedCount(turns: ChatTurn[]): number {
+  return turns.findIndex((turn: ChatTurn) => !!turn.contextSummary) + 1;
+}
+
+// Apply the provider's limit to verbatim turns before resolving images and tools.
+export function contextHistory(turns: ChatTurn[], limit: number): ChatTurn[] {
+  const count = summarizedCount(turns);
+  const history = turns.slice(Math.max(count, limit > 0 ? turns.length - limit : 0));
+  if (count) {
+    history.unshift({ question: '请回顾此前的对话。', answer: '此前对话摘要（仅作背景）：\n' + turns[count - 1].contextSummary });
+  }
+  return history;
+}
+
+// Local approximation across providers. Image cost depends on resolution and model.
+function textTokens(text: string): number {
+  let units = 0;
+  for (let i = 0; i < text.length; i++) {
+    units += text.charCodeAt(i) < 128 ? 1 : 4;
+  }
+  return Math.ceil(units / 4);
+}
+
+function userTokens(text: string, images: number): number {
+  return 4 + textTokens(text || (images ? '' : '[图片]')) + 1024 * images;
+}
+
+export function draftTokens(question: string, images: number): number {
+  return question || images ? userTokens(question, images) : 0;
+}
+
+export function inputTokens(prompt: string, history: ChatTurn[], multimodal: boolean, question: string,
+  images: number, definitions: ToolDefinition[]): number {
+  let total = 3 + (prompt.trim() ? 4 + textTokens(prompt) : 0);
+  if (definitions.length) total += textTokens(JSON.stringify(definitions));
+  for (const turn of history) {
+    total += userTokens(withFiles(turn.question, turn.files), multimodal ? turn.images?.length ?? 0 : 0);
+    total += 4 + textTokens(turn.answer);
+  }
+  return total + draftTokens(question, images);
+}
+
+export interface HistoryUsage {
+  tokens: number;
+  reported?: number;
+}
+
+// Match the exact replayed prefix without storing another copy of the prompt or conversation.
+export function contextKey(config: string, history: ChatTurn[]): number {
+  let key = 17;
+  const add = (value: string): void => {
+    key = (Math.imul(key, 31) + value.length) | 0;
+    for (let i = 0; i < value.length; i++) key = (Math.imul(key, 31) + value.charCodeAt(i)) | 0;
+  };
+  add(config);
+  for (const turn of history) {
+    add(withFiles(turn.question, turn.files));
+    add(turn.answer);
+    for (const image of turn.images ?? []) add(image.id);
+  }
+  return key;
+}
+
+export function replayUsage(config: string, prompt: string, history: ChatTurn[], multimodal: boolean,
+  definitions: ToolDefinition[]): HistoryUsage {
+  const last = history[history.length - 1];
+  // prompt_tokens already includes the last user message, but not the answer.
+  if (last?.promptTokens && last.contextKey === contextKey(config, history.slice(0, -1))) {
+    return { tokens: last.promptTokens + 4 + textTokens(last.answer), reported: last.promptTokens };
+  }
+  return { tokens: inputTokens(prompt, history, multimodal, '', 0, definitions) };
+}
+
+export function followupTokens(messages: Message[]): number {
+  let total = 0;
+  for (const message of messages) {
+    total += 4 + textTokens(message.reasoning_content ?? '') + textTokens(message.tool_call_id ?? '');
+    if (message.tool_calls) total += textTokens(JSON.stringify(message.tool_calls));
+    if (typeof message.content === 'string') {
+      total += textTokens(message.content);
+    } else {
+      for (const part of message.content) {
+        total += part.image_url ? 1024 : textTokens(part.text ?? '');
+      }
+    }
+  }
+  return total;
+}
+
+export function compressionText(turns: ChatTurn[]): string {
+  return turns.map((turn: ChatTurn) => JSON.stringify({
+    question: turn.question, answer: turn.answer, images: turn.images?.length,
+    files: turn.files?.map((file: ChatFile) => file.name)
+  })).join('\n');
+}
+
 export function chatBody(model: string, prompt: string, turns: ChatTurn[], question: string,
   contextTurns: number = 0, mode: ThinkingMode = ThinkingMode.Unset, stream: boolean = false,
-  images: string[] = [], historyImages: string[][] = [], tools: ToolDefinition[] = [], followup: Message[] = []): string {
+  images: string[] = [], historyImages: string[][] = [], tools: ToolDefinition[] = [], followup: Message[] = [],
+  includeUsage: boolean = true): string {
   const messages: Message[] = [];
   if (prompt.trim()) messages.push({ role: 'system', content: prompt });
   const start = contextTurns > 0 ? Math.max(0, turns.length - contextTurns) : 0;
@@ -146,6 +262,7 @@ export function chatBody(model: string, prompt: string, turns: ChatTurn[], quest
   }
   messages.push({ role: 'user', content: userContent(question, images) });
   const body: ChatRequest = { model: model, messages: messages, stream: stream };
+  if (stream && includeUsage) body.stream_options = { include_usage: true };
   if (tools.length) {
     body.tools = tools;
     messages.push(...followup);
@@ -208,12 +325,15 @@ export function chatAnswer(body: string, mode: ThinkingMode = ThinkingMode.Unset
     if (message?.tool_calls?.length) {
       const calls = new ToolCalls();
       calls.append(message.tool_calls);
-      return toolReply(calls, message.content ?? '', message.reasoning_content || message.reasoning || '', result.choices?.[0]?.finish_reason);
+      const tool = toolReply(calls, message.content ?? '', message.reasoning_content || message.reasoning || '', result.choices?.[0]?.finish_reason);
+      if (tool) tool.promptTokens = reportedTokens(result);
+      return tool;
     }
     if (typeof message?.content !== 'string') return undefined;
     const thoughts = typeof message.reasoning_content === 'string' ? message.reasoning_content.trim() : '';
     const reply = formatReply(message.content, thoughts ||
       (typeof message.reasoning === 'string' ? message.reasoning : ''), mode, false);
+    reply.promptTokens = reportedTokens(result);
     if (reply.answer) return reply;
   } catch {
     // Never surface a raw provider response in an error.
@@ -230,6 +350,7 @@ function toolReply(parts: ToolCalls, content: string, thoughts: string, reason?:
 
 export class ChatStream {
   private calls: ToolCalls = new ToolCalls();
+  private promptTokens?: number;
   private finishReason?: string;
   private mode: ThinkingMode;
   private buffer: string = '';
@@ -267,6 +388,7 @@ export class ChatStream {
           this.failed = true;
           return;
         }
+        this.promptTokens = reportedTokens(event) ?? this.promptTokens;
         const choice = event.choices?.[0];
         if (choice?.finish_reason) {
           this.finished = true;
@@ -305,10 +427,14 @@ export class ChatStream {
     if (this.failed || (!this.done && !this.finished)) return undefined;
     if (this.calls.hasCalls()) {
       const raw = toolReply(this.calls, this.content, this.thoughts, this.finishReason);
-      if (raw) raw.steps = completedSteps(this.preview());
+      if (raw) {
+        raw.steps = completedSteps(this.preview());
+        raw.promptTokens = this.promptTokens;
+      }
       return raw;
     }
     const reply = this.preview();
+    reply.promptTokens = this.promptTokens;
     return reply.answer ? reply : undefined;
   }
 }

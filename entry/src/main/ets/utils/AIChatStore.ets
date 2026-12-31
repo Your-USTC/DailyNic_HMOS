@@ -24,6 +24,10 @@ export interface ChatStep {
 }
 
 export interface ChatTurn {
+  promptTokens?: number;
+  contextKey?: number;
+  // Summary of the conversation through this turn, inclusive.
+  contextSummary?: string;
   steps?: ChatStep[];
   files?: ChatFile[];
   images?: ChatImage[];
@@ -129,7 +133,13 @@ class AIChatStore {
     const addFiles = !columns.columnNames.includes('files');
     const addRetry = !columns.columnNames.includes('retry');
     const addSteps = !columns.columnNames.includes('steps');
+    const addUsage = !columns.columnNames.includes('promptTokens');
+    const addKey = !columns.columnNames.includes('contextKey');
+    const addSummary = !columns.columnNames.includes('contextSummary');
     columns.close();
+    if (addUsage) await db.executeSql('ALTER TABLE turns ADD COLUMN promptTokens INTEGER NOT NULL DEFAULT 0');
+    if (addKey) await db.executeSql('ALTER TABLE turns ADD COLUMN contextKey INTEGER NOT NULL DEFAULT 0');
+    if (addSummary) await db.executeSql("ALTER TABLE turns ADD COLUMN contextSummary TEXT NOT NULL DEFAULT ''");
     if (addSteps) await db.executeSql("ALTER TABLE turns ADD COLUMN steps TEXT NOT NULL DEFAULT '[]'");
     if (addRetry) await db.executeSql("ALTER TABLE turns ADD COLUMN retry TEXT NOT NULL DEFAULT ''");
     if (addFiles) await db.executeSql("ALTER TABLE turns ADD COLUMN files TEXT NOT NULL DEFAULT '[]'");
@@ -230,6 +240,7 @@ class AIChatStore {
       seq = await tx.insert('turns', {
         steps: JSON.stringify(turn.steps ?? []), chat: chat, question: turn.question, answer: turn.answer, reasoning: turn.reasoning ?? '', created: created,
         nickname: persona.nickname, avatar: persona.avatarId, images: JSON.stringify(turn.images ?? []),
+        promptTokens: turn.promptTokens ?? 0, contextKey: turn.contextKey ?? 0,
         files: JSON.stringify(turn.files ?? []), retry: retry
       });
       if (!id) {
@@ -246,16 +257,34 @@ class AIChatStore {
     });
     hostContext().eventHub.emit(CHAT_CHANGED, '');
     return { id: chat, turn: { seq: seq, retry: retry && retry !== 'start' ? 'tools' : retry,
+      promptTokens: turn.promptTokens, contextKey: turn.contextKey,
       question: turn.question, answer: turn.answer, reasoning: turn.reasoning, steps: turn.steps,
       nickname: persona.nickname, avatar: persona.avatarId, images: turn.images, files: turn.files } };
+  }
+
+  async setContextSummary(id: string, seq: number, summary: string): Promise<void> {
+    await this.write(async (tx: relationalStore.Transaction) => {
+      await tx.execute("UPDATE turns SET contextSummary = '' WHERE chat = ? AND contextSummary <> ''", [id]);
+      if (summary) {
+        const changed = await tx.execute('UPDATE turns SET contextSummary = ? WHERE chat = ? AND seq = ?',
+          [summary, id, seq]);
+        if (changed !== 1) throw new Error('该轮对话已不存在');
+      }
+    });
+  }
+
+  private async invalidateSummary(tx: relationalStore.Transaction, id: string, seq: number): Promise<void> {
+    await tx.execute("UPDATE turns SET contextSummary = '' WHERE chat = ? AND seq >= ? AND contextSummary <> ''", [id, seq]);
   }
 
   async updateAnswer(id: string, turn: SavedTurn, retry: string = ''): Promise<void> {
     await this.write(async (tx: relationalStore.Transaction) => {
       const changed = await tx.execute(
-        'UPDATE turns SET steps = ?, answer = ?, reasoning = ?, nickname = ?, avatar = ?, retry = ? WHERE chat = ? AND seq = ?',
-        [JSON.stringify(turn.steps ?? []), turn.answer, turn.reasoning ?? '', turn.nickname, turn.avatar, retry, id, turn.seq]);
+        'UPDATE turns SET steps = ?, answer = ?, reasoning = ?, nickname = ?, avatar = ?, retry = ?, promptTokens = ?, contextKey = ? WHERE chat = ? AND seq = ?',
+        [JSON.stringify(turn.steps ?? []), turn.answer, turn.reasoning ?? '', turn.nickname, turn.avatar, retry,
+          turn.promptTokens ?? 0, turn.contextKey ?? 0, id, turn.seq]);
       if (changed !== 1) throw new Error('该轮对话已不存在');
+      await this.invalidateSummary(tx, id, turn.seq);
       await this.pruneAvatars(tx);
     });
   }
@@ -330,12 +359,13 @@ class AIChatStore {
 
   private async readTurns(db: relationalStore.RdbStore | relationalStore.Transaction, id: string): Promise<SavedTurn[]> {
     const rows = await db.querySql('SELECT seq, question, answer, nickname, avatar, reasoning, images, files, ' +
-      "CASE WHEN retry = '' THEN '' WHEN retry = 'start' THEN 'start' ELSE 'tools' END, steps " +
+      "CASE WHEN retry = '' THEN '' WHEN retry = 'start' THEN 'start' ELSE 'tools' END, steps, contextSummary, promptTokens, contextKey " +
       'FROM turns WHERE chat = ? ORDER BY seq', [id]);
     const result: SavedTurn[] = [];
     try {
       while (rows.goToNextRow()) {
-        result.push({ steps: JSON.parse(rows.getString(9)) as ChatStep[],
+        result.push({ promptTokens: rows.getLong(11), contextKey: rows.getLong(12),
+          contextSummary: rows.getString(10), steps: JSON.parse(rows.getString(9)) as ChatStep[],
           seq: rows.getLong(0), retry: rows.getString(8), question: rows.getString(1), answer: rows.getString(2),
           nickname: rows.getString(3), avatar: rows.getString(4), reasoning: rows.getString(5),
           images: JSON.parse(rows.getString(6)) as ChatImage[], files: JSON.parse(rows.getString(7)) as ChatFile[] });
@@ -364,8 +394,8 @@ class AIChatStore {
   async branch(id: string, seq: number): Promise<ChatBranch> {
     const branch: ChatBranch = { id: 'branch-' + util.generateRandomUUID(), turns: [] };
     await this.write(async (tx: relationalStore.Transaction) => {
-      await tx.execute(`INSERT INTO turns (chat, question, answer, created, nickname, avatar, reasoning, images, files, steps, retry)
-        SELECT ?, question, answer, created, nickname, avatar, reasoning, images, files, steps, retry FROM turns WHERE chat = ? AND seq <= ?
+      await tx.execute(`INSERT INTO turns (chat, question, answer, created, nickname, avatar, reasoning, images, files, steps, retry, contextSummary, promptTokens, contextKey)
+        SELECT ?, question, answer, created, nickname, avatar, reasoning, images, files, steps, retry, contextSummary, promptTokens, contextKey FROM turns WHERE chat = ? AND seq <= ?
         AND EXISTS (SELECT 1 FROM turns WHERE chat = ? AND seq = ?) ORDER BY seq`,
         [branch.id, id, seq, id, seq]);
       branch.turns = await this.readTurns(tx, branch.id);
@@ -451,6 +481,7 @@ class AIChatStore {
     let empty = false;
     await this.write(async (tx: relationalStore.Transaction) => {
       unused = await this.deleteTurns(tx, id, seq);
+      await this.invalidateSummary(tx, id, seq);
       await this.pruneAvatars(tx);
       const changed = await tx.execute(`UPDATE chats SET count = count - 1,
         lastSeq = (SELECT MAX(seq) FROM turns WHERE chat = ?),

@@ -3,15 +3,16 @@ import { userAuth } from '@kit.UserAuthenticationKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { chatProviders } from '../utils/ChatProviders';
 import BackgroundImage from '../utils/BgImageManager';
-import { chatEndpoint, contextLabel, Provider, ThinkingMode } from '../utils/ChatProtocol';
-import { isBuiltin } from '../utils/UstcPlatform';
+import { chatEndpoint, contextLabel, DEFAULT_CONTEXT_TOKENS, Provider, ThinkingMode } from '../utils/ChatProtocol';
+import { isBuiltin, UstcKeyUsage } from '../utils/UstcPlatform';
+import { UstcUsageCard } from '../view/UstcUsageCard';
 
 @Builder
 export function ChatProvidersBuilder(name: string, param?: string) {
   ChatProviders()
 }
 
-const EMPTY_PROVIDER: Provider = { id: '', name: '', endpoint: '', model: '', contextTurns: 0,
+const EMPTY_PROVIDER: Provider = { id: '', name: '', endpoint: '', model: '', contextTurns: 0, contextTokens: DEFAULT_CONTEXT_TOKENS,
   thinkingMode: ThinkingMode.Unset, multimodal: false };
 
 interface ThinkingOption extends SelectOption {
@@ -46,6 +47,7 @@ struct ChatProviders {
   @State private multimodal: boolean = false;
   @State private thinkingMode: ThinkingMode = ThinkingMode.Unset;
   @State private showThinkingHint: boolean = false;
+  @State private contextTokens: string = '';
   @State private contextTurns: string = '';
   @State private apiKey: string = '';
   @State private visibleKey: boolean = false;
@@ -54,6 +56,10 @@ struct ChatProviders {
   private session: number = 0;
   private prefilled: boolean = false;
   @State private error: string = '';
+  @State private usage: UstcKeyUsage | undefined = undefined;
+  @State private usageLoading: boolean = false;
+  @State private usageError: string = '';
+  private usageSession: number = 0;
 
   aboutToAppear(): void {
     this.refresh();
@@ -70,6 +76,7 @@ struct ChatProviders {
       this.loadFailed = false;
       this.items = list.items;
       this.active = list.active?.id ?? '';
+      this.loadUsage();
     } catch {
       this.loadFailed = true;
       this.getUIContext().getPromptAction().showToast({ message: '提供商配置操作失败，请重试' });
@@ -100,9 +107,37 @@ struct ChatProviders {
     this.model = item.model;
     this.multimodal = item.multimodal;
     this.thinkingMode = item.thinkingMode;
+    this.contextTokens = String(item.contextTokens);
     this.contextTurns = item.contextTurns ? String(item.contextTurns) : '';
     this.error = '';
     this.editing = true;
+  }
+
+  private resetUsage(): void {
+    this.usageSession++;
+    this.usage = undefined;
+    this.usageLoading = false;
+    this.usageError = '';
+  }
+
+  private async loadUsage(): Promise<void> {
+    const item = this.items.find((provider: Provider) => isBuiltin(provider));
+    if (!item) {
+      this.resetUsage();
+      return;
+    }
+    const session = ++this.usageSession;
+    this.usage = undefined;
+    this.usageError = '';
+    this.usageLoading = true;
+    try {
+      const usage = await chatProviders.keyUsage(item);
+      if (session === this.usageSession) this.usage = usage;
+    } catch (error) {
+      if (session === this.usageSession) this.usageError = (error as Error).message || '获取用量失败，请重试';
+    } finally {
+      if (session === this.usageSession) this.usageLoading = false;
+    }
   }
 
   private resetKey(): void {
@@ -146,6 +181,12 @@ struct ChatProviders {
   }
 
   private save(): void {
+    const limit = this.contextTokens.trim();
+    const contextTokens = limit ? Number(limit) : DEFAULT_CONTEXT_TOKENS;
+    if (!/^\d*$/.test(limit) || !Number.isSafeInteger(contextTokens) || contextTokens < 1) {
+      this.error = '最长上下文请填写正整数或留空';
+      return;
+    }
     const turns = this.contextTurns.trim();
     if (!/^\d*$/.test(turns) || !Number.isSafeInteger(Number(turns))) {
       this.error = '上下文轮数请填写非负整数或留空';
@@ -153,7 +194,7 @@ struct ChatProviders {
     }
     if (isBuiltin(this.original)) {
       const builtin: Provider = { id: this.original.id, name: this.original.name, endpoint: this.original.endpoint,
-        model: this.original.model, contextTurns: Number(turns), thinkingMode: this.thinkingMode,
+        model: this.original.model, contextTurns: Number(turns), contextTokens, thinkingMode: this.thinkingMode,
         multimodal: this.multimodal };
       this.refresh(() => chatProviders.updateBuiltin(builtin));
       return;
@@ -163,7 +204,7 @@ struct ChatProviders {
       return;
     }
     const item: Provider = { id: this.original.id, name: this.label.trim(),
-      endpoint: chatEndpoint(this.address), model: this.model.trim(), contextTurns: Number(turns),
+      endpoint: chatEndpoint(this.address), model: this.model.trim(), contextTurns: Number(turns), contextTokens,
       thinkingMode: this.thinkingMode, multimodal: this.multimodal };
     const secret = this.apiKey.trim();
     if (!item.name || !item.model) {
@@ -311,7 +352,13 @@ struct ChatProviders {
             this.thinkingMode = THINKING_OPTIONS[index].mode;
             this.error = '';
           })
-        Text('上下文长度（历史问答轮数）')
+        Text('最长上下文（Token）')
+        TextInput({ text: this.contextTokens, placeholder: '默认 100,000' })
+          .type(InputType.Number)
+          .onChange((value: string) => this.contextTokens = value)
+        Text('优先按 API 返回的输入用量校准，新增内容在本地估算。请为模型回复预留空间。')
+          .fontSize(13).fontColor($r('app.color.transparent_text'))
+        Text('历史问答轮数')
         TextInput({ text: this.contextTurns, placeholder: '默认携带完整对话历史' })
           .type(InputType.Number)
           .onChange((value: string) => this.contextTurns = value)
@@ -357,7 +404,7 @@ struct ChatProviders {
           Text(item.name + (isBuiltin(item) ? '（学校）' : '')).fontSize(17).fontWeight(FontWeight.Medium)
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
             .margin({ bottom: 3 })
-          Text(item.model + (item.multimodal ? '，多模态' : '') + '，' + contextLabel(item.contextTurns))
+          Text(item.model + (item.multimodal ? '，多模态' : '') + '，' + item.contextTokens + ' Token，' + contextLabel(item.contextTurns))
             .fontSize(14).fontColor($r('app.color.transparent_text'))
           Text('思考模式：' + (THINKING_OPTIONS[thinkingIndex(item.thinkingMode)]?.value ?? '未设置'))
             .fontSize(14).fontColor($r('app.color.transparent_text'))
@@ -408,6 +455,10 @@ struct ChatProviders {
           .backgroundBlurStyle(BackgroundImage.blurLevel)
           .onClick(() => this.openUstc())
 
+          if (this.items.some((item: Provider) => isBuiltin(item))) {
+            UstcUsageCard({ usage: this.usage, loading: this.usageLoading, error: this.usageError,
+              onRefresh: () => { this.loadUsage(); } })
+          }
           ForEach(this.items, (item: Provider) => {
             this.providerRow(item)
           }, (item: Provider) => JSON.stringify(item))

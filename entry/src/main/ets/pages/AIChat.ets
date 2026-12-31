@@ -7,8 +7,8 @@ import { ChatImage, discardImages, IMAGE_LIMIT, imageUri, pickImages } from '../
 import { formulaIcons } from '../utils/FormulaIcons';
 import RenameDialog from '../view/RenameDialog';
 import UnifiedPreferences, { CHAT_AUTO_TITLE_KEY } from '../utils/UnifyPreference';
-import { ChatGeneration, chatProviders } from '../utils/ChatProviders';
-import { ChatReply, contextLabel, Provider } from '../utils/ChatProtocol';
+import { ChatGeneration, chatProviders, historyTokens } from '../utils/ChatProviders';
+import { ChatReply, draftTokens, HistoryUsage, Provider, summarizedCount, withFiles } from '../utils/ChatProtocol';
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { FrameCallback } from '@kit.ArkUI';
@@ -17,6 +17,8 @@ import { aiChatStore, CHAT_CHANGED, ChatFile, ChatTurn, DEFAULT_PERSONA, Persona
 import {
   FORMAT_SECTION, FORMULA_SECTIONS, formulaAt, FormulaKey, FormulaRange, FormulaSection, insertFormula, shiftFields
 } from '../utils/ChatFormula';
+import { isBuiltin, UstcKeyUsage } from '../utils/UstcPlatform';
+import { UstcUsageCard } from '../view/UstcUsageCard';
 
 @Builder
 export function AIChatBuilder(name: string, param?: string) {
@@ -68,7 +70,7 @@ class ChatActions {
 struct AIChat {
   @State private draft: string = '';
   @State private attachments: ChatImage[] = [];
-  @State private files: ChatFile[] = [];
+  @State @Watch('refreshHistoryTokens') private files: ChatFile[] = [];
   @State private picking: boolean = false;
   @State private showViewer: boolean = false;
   private viewerController: ImageViewerController = new ImageViewerController();
@@ -198,13 +200,19 @@ struct AIChat {
   @State private chatTitle: string = '';
   private titleRequest: number = 0;
   private renameController?: CustomDialogController;
-  @State private messages: SavedTurn[] = [];
+  @State @Watch('refreshHistoryTokens') private messages: SavedTurn[] = [];
   private avatars: Record<string, string> = {};
-  @State private personas: Persona[] = [DEFAULT_PERSONA];
+  @State @Watch('refreshHistoryTokens') private personas: Persona[] = [DEFAULT_PERSONA];
   @State private personasReady: boolean = false;
-  @State private provider: Provider | undefined = undefined;
+  @State @Watch('refreshHistoryTokens') private provider: Provider | undefined = undefined;
   @State private providerReady: boolean = false;
+  @State private contextSheet: boolean = false;
+  @State private usage: UstcKeyUsage | undefined = undefined;
+  @State private usageLoading: boolean = false;
+  @State private usageError: string = '';
+  private usageSession: number = 0;
   @State private asking: boolean = false;
+  @State private compressing: boolean = false;
   private generation?: ChatGeneration;
   private pendingTurn?: SavedTurn;
   private pathStack: NavPathStack = new NavPathStack();
@@ -270,12 +278,246 @@ struct AIChat {
     }
   }
 
+  private clearSummaryFrom(seq: number): void {
+    const boundary = this.messages[summarizedCount(this.messages) - 1];
+    if (boundary && boundary.seq >= seq) boundary.contextSummary = '';
+  }
+
+  @State private historyUsage: HistoryUsage = { tokens: 0 };
+
+  private refreshHistoryTokens(): void {
+    this.historyUsage = this.provider ? historyTokens(this.provider, this.personas[0].prompt, this.messages,
+      enabledTools(), this.files) : { tokens: 0 };
+  }
+
+  private usedTokens(): number {
+    return this.historyUsage.tokens + draftTokens(withFiles(this.draft.trim(), this.files), this.attachments.length);
+  }
+
+  private openContext(): void {
+    this.contextSheet = true;
+    if (this.provider && isBuiltin(this.provider)) this.loadUsage();
+    else this.resetUsage();
+  }
+
+  private resetUsage(): void {
+    this.usageSession++;
+    this.usage = undefined;
+    this.usageLoading = false;
+    this.usageError = '';
+  }
+
+  private async loadUsage(): Promise<void> {
+    const provider = this.provider;
+    if (!provider || !isBuiltin(provider)) return;
+    const session = ++this.usageSession;
+    this.usage = undefined;
+    this.usageError = '';
+    this.usageLoading = true;
+    try {
+      const usage = await chatProviders.keyUsage(provider);
+      if (session === this.usageSession) this.usage = usage;
+    } catch (error) {
+      if (session === this.usageSession) this.usageError = (error as Error).message || '获取用量失败，请重试';
+    } finally {
+      if (session === this.usageSession) this.usageLoading = false;
+    }
+  }
+
+  private contextUsedLine(): string {
+    const limit = this.provider?.contextTokens;
+    if (!limit) return '请先选择模型提供商';
+    return `预计已用 ${this.usedTokens().toLocaleString()} / ${limit.toLocaleString()} Token`;
+  }
+
+  private contextRemainLine(): string {
+    const limit = this.provider?.contextTokens;
+    if (!limit) return '';
+    const used = this.usedTokens();
+    return used > limit ? `超出 ${(used - limit).toLocaleString()} Token，请压缩或缩短输入` :
+      `剩余 ${(limit - used).toLocaleString()} Token`;
+  }
+
+  private contextHint(): string {
+    return this.historyUsage.reported ?
+      `上轮 API 返回的输入用量为 ${this.historyUsage.reported.toLocaleString()} Token。上轮回答和新增输入按本地估算。` :
+      '当前按人设、历史、输入和工具定义在本地估算，每张图片按 1,024 Token 计。';
+  }
+
+  private canCompressContext(): boolean {
+    return !!this.provider && this.messages.length > summarizedCount(this.messages) + 1;
+  }
+
+  private requestCompression(compress: boolean): void {
+    this.contextSheet = false;
+    this.confirmCompression(compress);
+  }
+
+  @Builder
+  contextSheetContent() {
+    Column({ space: 12 }) {
+      Row({ space: 5 }) {
+        Text('上下文用量').fontSize(24).fontWeight(FontWeight.Bold).layoutWeight(1).margin({ left: 8 })
+        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+          Image($r('app.media.close')).width(24).height(24).draggable(false)
+        }
+        .width(42)
+        .height(42)
+        .accessibilityText('关闭')
+        .onClick(() => this.contextSheet = false)
+      }
+      .width('100%')
+      Scroll() {
+        Column({ space: 12 }) {
+          Column({ space: 8 }) {
+            Text(this.contextUsedLine()).fontSize(15).fontWeight(FontWeight.Medium)
+            Progress({ value: Math.min(this.usedTokens(), this.provider?.contextTokens ?? 0),
+              total: this.provider?.contextTokens ?? 1, type: ProgressType.Linear })
+              .width('100%')
+              .color(this.usedTokens() >= (this.provider?.contextTokens ?? Infinity) ? $r('app.color.red') : chatAccent())
+            if (this.contextRemainLine()) {
+              Text(this.contextRemainLine()).fontSize(14).fontColor($r('app.color.normal_text'))
+            }
+            Text(this.contextHint()).fontSize(13).fontColor($r('app.color.transparent_text'))
+            if (summarizedCount(this.messages)) {
+              Text(`已压缩前 ${summarizedCount(this.messages)} 轮问答。`)
+                .fontSize(13).fontColor($r('app.color.transparent_text'))
+            }
+            if (!this.canCompressContext()) {
+              Text('压缩会保留最近一轮，暂无更多问答可压缩。')
+                .fontSize(13).fontColor($r('app.color.transparent_text'))
+            }
+          }
+          .alignItems(HorizontalAlign.Start)
+          .width('100%')
+          .padding(16)
+          .borderRadius(20)
+          .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+          .backgroundBlurStyle(BackgroundImage.blurLevel)
+          .clip(true)
+          if (this.provider && isBuiltin(this.provider)) {
+            UstcUsageCard({ usage: this.usage, loading: this.usageLoading, error: this.usageError,
+              onRefresh: () => { this.loadUsage(); } })
+          }
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .align(Alignment.Top)
+      .scrollBar(BarState.Auto)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
+      if (summarizedCount(this.messages)) {
+        Row({ space: 12 }) {
+          Button('取消压缩')
+            .buttonStyle(ButtonStyleMode.NORMAL)
+            .layoutWeight(1)
+            .onClick(() => this.requestCompression(false))
+          Button('继续压缩')
+            .layoutWeight(1)
+            .backgroundColor(chatAccent())
+            .fontColor(onChatAccent())
+            .onClick(() => this.requestCompression(true))
+        }
+        .width('100%')
+      } else {
+        Button('压缩上下文')
+          .width('100%')
+          .enabled(this.canCompressContext())
+          .backgroundColor(chatAccent())
+          .fontColor(onChatAccent())
+          .onClick(() => this.requestCompression(true))
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ top: 16, left: 16, right: 16, bottom: 24 })
+  }
+
+  @Builder
+  contextButton() {
+    Button({ type: ButtonType.Circle }) {
+      if (this.compressing) {
+        LoadingProgress().width(22).height(22).color(chatInk())
+      } else {
+        Progress({ value: Math.min(this.usedTokens(), this.provider?.contextTokens ?? 0),
+          total: this.provider?.contextTokens ?? 1, type: ProgressType.Ring })
+          .width(23).height(23).style({ strokeWidth: 3 })
+          .color(this.usedTokens() >= (this.provider?.contextTokens ?? Infinity) ? $r('app.color.red') : chatAccent())
+      }
+    }
+      .width(40).height(40).padding(0)
+      .backgroundColor(Color.Transparent)
+      .accessibilityText(this.compressing ? '正在压缩上下文' : `上下文预计已用 ${this.usedTokens()} Token`)
+      .focusOnTouch(false)
+      .enabled(!this.saving && !this.picking)
+      .onClick(() => this.openContext())
+  }
+
+  private confirmCompression(compress: boolean): void {
+    const id = this.chatId;
+    if (!compress) {
+      this.getUIContext().showAlertDialog({
+        title: '取消上下文压缩？',
+        message: '取消后将清除摘要，后续对话会按模型提供商设置的上下文轮数使用原始记录。',
+        primaryButton: { value: '保持压缩', action: () => {} },
+        secondaryButton: { value: '取消压缩', action: () => this.changeSummary(id, false) }
+      });
+      return;
+    }
+    const count = this.messages.length - 1;
+    this.getUIContext().showAlertDialog({
+      title: '压缩上下文？',
+      message: `将前 ${count} 轮中的已有摘要、未压缩的文字和文件名发送给「${this.provider?.name}」生成摘要，` +
+        '可能产生多次模型调用费用。最近一轮保留原文。压缩部分的图片和文件将不再随对话提供给模型，历史记录仍可查看。',
+      primaryButton: { value: '取消', action: () => {} },
+      secondaryButton: { value: '压缩', action: () => this.changeSummary(id, true) }
+    });
+  }
+
+  private async changeSummary(id: string, compress: boolean): Promise<void> {
+    const provider = this.provider;
+    const through = this.messages.length - 1;
+    if (this.saving || id !== this.chatId || (compress && (!provider || through <= summarizedCount(this.messages)))) return;
+    this.saving = true;
+    const generation = new ChatGeneration();
+    this.generation = generation;
+    try {
+      let summary = '';
+      if (compress && provider) {
+        this.compressing = true;
+        this.asking = true;
+        summary = await chatProviders.compress(provider, this.messages.slice(0, through), generation);
+        if (generation.cancelled || id !== this.chatId || this.disposed) return;
+        this.asking = false;
+      }
+      const seq = compress ? this.messages[through - 1].seq : 0;
+      await aiChatStore.setContextSummary(id, seq, summary);
+      if (id !== this.chatId) return;
+      this.clearSummaryFrom(0);
+      if (compress) this.messages[through - 1].contextSummary = summary;
+      this.messages = this.messages.slice();
+      this.getUIContext().getPromptAction().showToast({ message: compress ? `已压缩前 ${through} 轮问答` : '已取消压缩' });
+    } catch (error) {
+      if (id === this.chatId && !this.disposed) {
+        this.getUIContext().getPromptAction().showToast({ message: this.asking ? (error as Error).message : '摘要保存失败' });
+      }
+    } finally {
+      if (this.disposed) this.discardDraftAttachments();
+      this.generation = undefined;
+      this.compressing = false;
+      this.asking = false;
+      this.saving = false;
+    }
+  }
+
   private async deleteTurn(id: string, seq: number): Promise<void> {
     if (id !== this.chatId || this.saving) return;
     this.saving = true;
     try {
       await aiChatStore.removeTurn(id, seq);
       if (id !== this.chatId) return;
+      this.clearSummaryFrom(seq);
       this.messages = this.messages.filter((item: SavedTurn) => item.seq !== seq);
       this.controller.runJavaScript(`window.removeTurn(${seq})`).catch(() => this.renderFailed = true);
     } catch {
@@ -313,6 +555,7 @@ struct AIChat {
       const data = generation.interruption ? generation.retryData() : '';
       if (generation.interruption && !reply.answer && !reply.reasoning && !reply.steps?.length && data === 'start') return;
       const updated: SavedTurn = {
+        promptTokens: generation.promptTokens, contextKey: generation.contextKey,
         seq: turn.seq, question: turn.question, images: turn.images, files: turn.files, answer: reply.answer,
         retry: data && data !== 'start' ? 'tools' : data,
         steps: reply.steps, reasoning: reply.reasoning, nickname: persona.nickname, avatar: persona.avatarId
@@ -320,6 +563,7 @@ struct AIChat {
       await aiChatStore.updateAnswer(id, updated, data);
       if (id !== this.chatId) return;
       if (persona.avatarId) this.avatars[persona.avatarId] = persona.avatar;
+      this.clearSummaryFrom(seq);
       this.messages.splice(index, 1, updated);
     } catch (error) {
       if (id === this.chatId) this.getUIContext().getPromptAction().showToast({ message: (error as Error).message });
@@ -392,6 +636,7 @@ struct AIChat {
 
   aboutToDisappear(): void {
     this.disposed = true;
+    if (this.compressing) this.generation?.stop();
     if (!this.generation) this.discardDraftAttachments();
     this.ready = false;
     this.iconRequest++;
@@ -580,6 +825,11 @@ struct AIChat {
     }
     const provider = this.provider;
     if (!provider) return;
+    const used = this.usedTokens();
+    if (used > provider.contextTokens) {
+      this.openContext();
+      return;
+    }
     const id = this.chatId;
     const persona = this.personas[0];
     this.saving = true;
@@ -610,7 +860,8 @@ struct AIChat {
       if (generation.interruption && !generation.cancelled) {
         this.getUIContext().getPromptAction().showToast({ message: generation.interruption });
       }
-      const turn: ChatTurn = { question: question, images, files, answer: reply.answer, steps: reply.steps, reasoning: reply.reasoning };
+      const turn: ChatTurn = { promptTokens: generation.promptTokens, contextKey: generation.contextKey,
+        question: question, images, files, answer: reply.answer, steps: reply.steps, reasoning: reply.reasoning };
       const initialTitle = id ? '' : this.chatTitle;
       const saved = await aiChatStore.append(id, turn, persona, initialTitle,
         generation.interruption ? generation.retryData() : '');
@@ -905,6 +1156,9 @@ struct AIChat {
               .layoutWeight(1)
               .enabled(!this.saving)
               .onClick(() => this.pathStack.pushPath({ name: 'ChatProviders' }))
+            if (this.provider || summarizedCount(this.messages)) {
+              this.contextButton()
+            }
             Button(this.asking ? '停止' : '发送')
               .height(40)
               .fontSize(15)
@@ -936,6 +1190,12 @@ struct AIChat {
     .bindContentCover($$this.showViewer, this.imageViewer(), {
       onWillDismiss: (action: DismissContentCoverAction) => this.viewerController.onWillDismiss(action),
       modalTransition: ModalTransition.NONE, backgroundColor: Color.Transparent, enableSafeArea: true
+    })
+    .bindSheet($$this.contextSheet, this.contextSheetContent(), {
+      height: SheetSize.LARGE, preferType: SheetType.CENTER, showClose: false,
+      onDisappear: () => {
+        this.usageSession++;
+      }
     })
     .onBackPressed(() => {
       if (!this.formulaMode) return false;
