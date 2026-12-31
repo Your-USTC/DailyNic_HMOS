@@ -1,6 +1,7 @@
+import { FunctionIcon } from '../view/FunctionIcon';
 import { SimpleLink, LinkAddress, MultiLink, LINK } from "../constants/Links";
 import { resetWebName } from "../view/MultiPageMenu";
-import { gIndex_to_pic, recordClick, refreshFunc } from './FunctionOrder';
+import { recordClick, refreshFunc } from './FunctionOrder';
 
 function pushNewPage(pageName: string, pageInfo: NavPathStack) {
   if (pageInfo.getAllPathName().includes(pageName)) pageInfo.popToName(pageName);
@@ -44,10 +45,7 @@ export struct linkPickerDialog {
   build() {
     Column() {
       Row({ space: 6 }) {
-        Image(gIndex_to_pic(this.gridIndex, this.index))
-          .height(36)
-          .width(36)
-          .objectFit(ImageFit.Contain)
+        FunctionIcon(LINK[this.gridIndex].set[this.index], 36)
 
         Text(LINK[this.gridIndex].set[this.index].title)
           .fontSize(20)

@@ -1,5 +1,6 @@
+import { FunctionIcon } from './FunctionIcon';
 
-import { customizeClick, gIndex_to_pic, getClickCount } from '../utils/FunctionOrder';
+import { customizeClick, getClickCount } from '../utils/FunctionOrder';
 import { LINK, MultiLink } from '../constants/Links';
 import { refreshFunc, mostUsedFunc } from '../utils/FunctionOrder';
 import { presetColor } from '../utils/BgImageManager';
@@ -17,9 +18,7 @@ export default struct CustomClick {
   build() {
     Column() {
       Row({ space: 5 }) {
-        Image(gIndex_to_pic(this.gridIndex, this.index))
-          .height(30)
-          .width(30)
+        FunctionIcon(LINK[this.gridIndex].set[this.index], 30)
 
         Text(LINK[this.gridIndex].set[this.index].title)
           .fontSize(20)
@@ -53,7 +52,7 @@ export default struct CustomClick {
           .buttonStyle(ButtonStyleMode.TEXTUAL)
           .width('50%')
           .onClick(() => this.dialogController.close())
-          .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+          .fontColor(BackgroundImage.accentForegroundColor)
 
         Button($r('app.string.ok'))
           .buttonStyle(ButtonStyleMode.EMPHASIZED)

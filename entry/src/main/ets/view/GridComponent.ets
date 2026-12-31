@@ -1,3 +1,4 @@
+import { FunctionIcon } from './FunctionIcon';
 
 import { LinkAddress, LinkSet, MultiLink } from '../constants/Links';
 import { LINK } from '../constants/Links';
@@ -32,11 +33,7 @@ export struct GridComponent {
         ForEach(this.gridData.set, (item: MultiLink, index: number) => { // index: 当前GridComponent的索引
           GridItem() {
             Column() {
-              Image(FunctionOrder.gIndex_to_pic(this.gridIndex, index))
-                .objectFit(ImageFit.Contain)
-                .width('40vp')
-                .height('40vp')
-                .draggable(false)
+              FunctionIcon(item, 40)
               Text(item.title)
                 .fontSize('12fp')
                 .textAlign(TextAlign.Center)
@@ -209,11 +206,7 @@ export struct MostRecentComponent {
         ForEach(this.gridData, (item: MultiLink, index: number) => { // index: 当前GridComponent的索引
           GridItem() {
             Column() {
-              Image(FunctionOrder.gIndex_to_pic(-1, index))
-                .objectFit(ImageFit.Contain)
-                .width('40vp')
-                .height('40vp')
-                .draggable(false)
+              FunctionIcon(item, 40)
               Text(item.title)
                 .fontSize('12fp')
                 .textAlign(TextAlign.Center)

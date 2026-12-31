@@ -177,18 +177,3 @@ export function getClickCount(gridIndex: number, index: number): number {
   const data = loadClickData();
   return data[`${gridIndex}.${index}`] ?? 0;
 }
-
-export function gIndex_to_pic(gridIndex: number, index: number): ResourceStr {
-  if (gridIndex === -1) {
-    if (order.length <= index) {
-      return $r('app.media.default_function_icon');
-    }
-    const parts = order[index][0].split('.');
-    gridIndex = Number(parts[0]);
-    index = Number(parts[1]);
-  }
-  if (gridIndex < LINK.length && index < LINK[gridIndex].set.length) {
-    return LINK[gridIndex].set[index].icon;
-  }
-  return $r('app.media.default_function_icon');
-}

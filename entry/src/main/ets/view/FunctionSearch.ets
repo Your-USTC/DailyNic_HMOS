@@ -1,3 +1,4 @@
+import { FunctionIcon } from './FunctionIcon';
 import { LinkSet, MultiLink, LINK } from '../constants/Links';
 import { hostContext } from '../constants/BasicConstants';
 import * as FunctionOrder from '../utils/FunctionOrder';
@@ -135,11 +136,7 @@ export struct SearchResultComponent {
       ForEach(this.searchResults, (result: SearchResultItem, index: number) => {
         Column() {
           Row({ space: 12 }) {
-            Image(result.link.icon)
-              .width(40)
-              .height(40)
-              .objectFit(ImageFit.Contain)
-              .draggable(false)
+            FunctionIcon(result.link, 40)
             Column({ space: 2 }) {
               Text(result.link.title)
                 .fontSize(16)
