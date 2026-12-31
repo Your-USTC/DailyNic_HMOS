@@ -430,7 +430,11 @@ class BackgroundImage {
    */
   async updateAvgBrightness(filePath: string): Promise<void> {
     try {
-      this.avgBrightness = await this.calculateBrightnessByDownSample(filePath);
+      const brightness = await this.calculateBrightnessByDownSample(filePath);
+      // 补测期间用户可能已应用新背景，避免覆盖新图的亮度。
+      if (this.imgPath !== filePath || UnifiedPreferences.getSync('ImagePath') !== filePath)
+        return;
+      this.avgBrightness = brightness;
       UnifiedPreferences.putSync('ImageAvgBrightness', this.avgBrightness);
       this.refreshDisplay();
     } catch (error) {

@@ -1,6 +1,6 @@
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { preferences } from '@kit.ArkData';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import UnifiedPreferences from '../utils/UnifyPreference';
 import BackgroundImage, {
@@ -38,7 +38,7 @@ function BlurStyleToNum(ori: BlurStyle | undefined): number {
 }
 
 /**
- * 计算环形进度条的进度
+ * 计算环形进度条的进度（三角波形状）
  * @param n 进度条总数
  * @param given 已知进度为50%的编号
  * @param target 目标编号
@@ -46,18 +46,7 @@ function BlurStyleToNum(ori: BlurStyle | undefined): number {
  */
 function calculateProgress(n: number, given: number, target: number): number {
   const delta = ((target - given) % n + n) % n;
-  const step = 200 / n;
-  const quarter = n / 4;
-  const threeQuarter = 3 * n / 4;
-  let progress: number;
-  if (delta >= 0 && delta < quarter) {
-    progress = 50 - delta * step;
-  } else if (delta >= quarter && delta < threeQuarter) {
-    progress = (delta - quarter) * step;
-  } else {
-    progress = 100 - (delta - threeQuarter) * step;
-  }
-  return Math.max(0, Math.min(100, progress));
+  return Math.abs(100 - Math.abs(delta * 200 / n - 150));
 }
 
 const diameter: number = 35;
@@ -86,8 +75,10 @@ struct ThemeSetting {
   @State imgPreview: ResourceStr = (BackgroundImage.imgPath == '') ? $r('app.media.confused') : fileUri.getUriFromPath(BackgroundImage.imgPath); //预览图片
   @State blurNum: BlurStyle = UnifiedPreferences.getNumberSync('BlurLevel', BlurStyle.COMPONENT_REGULAR); // 模糊程度常数
   @State imgBrightness: number = UnifiedPreferences.getNumberSync('BackgroundBrightness', 100);
-  private selectResult: string | undefined = undefined; // 选择图片的结果
-  private oriImgPath: string = ''; // 原始图片路径
+  private pendingImagePath: string = '';
+  private brightnessTask: Promise<void> | undefined = undefined;
+  @State pickingImage: boolean = false;
+  @State saving: boolean = false;
   private imageSize: number = 0; // 图片文件大小
   @State showBlurSlider: boolean = BackgroundImage.backgroundBlur;
   @State autoDecBright: boolean = BackgroundImage.autoDecBright;
@@ -123,12 +114,7 @@ struct ThemeSetting {
       value: $r('app.string.ok_and_apply'),
       icon: $r('app.media.checkmark'),
       action: () => {
-        try {
-          this.confirmAndApply();
-          this.getUIContext().getPromptAction().showToast({ message: $r('app.string.apply_in_real_time') });
-        } catch {
-          this.getUIContext().getPromptAction().showToast({ message: '保存失败，请重试' });
-        }
+        this.confirmAndApply();
       }
     }
   ];
@@ -147,16 +133,18 @@ struct ThemeSetting {
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
         .width('100%')
       }
+      .enabled(!this.saving)
       .edgeEffect(EdgeEffect.Spring)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
       .width('100%')
     }
-    .title({ main: $r('app.string.theme_setting'), sub: $r('app.string.theme_setting_intro') }, {
+    .title({ main: $r('app.string.theme_setting'), sub: this.saving ? '正在保存…' : $r('app.string.theme_setting_intro') }, {
       backgroundBlurStyle: BackgroundImage.blurLevel,
       backgroundColor: BackgroundImage.blurLevel === undefined ? BackgroundImage.titleBackgroundColor : Color.Transparent
     })
     .backButtonIcon($r('app.media.close'))
-    .menus(this.menuItems)
+    .menus(this.saving || this.pickingImage || this.extractingColor ? [] : this.menuItems)
+    .onBackPressed(() => this.saving)
     .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.normal_background') : Color.Transparent)
     .bindSheet($$this.showPaletteSheet, this.paletteSheet(), {
       detents: [SheetSize.LARGE],
@@ -182,9 +170,9 @@ struct ThemeSetting {
         Toggle({ isOn: $$this.isShown, type: ToggleType.Switch })
           .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
           .onChange((value: boolean) => {
-            if (BackgroundImage.imgPath == '' && this.selectResult == undefined && value) {
+            if (!BackgroundImage.imgPath && !this.pendingImagePath && value) {
               this.isShown = false;
-              this.SelectImage();
+              this.selectImage();
             }
           });
       }
@@ -240,11 +228,12 @@ struct ThemeSetting {
           })
 
         Button($r('app.string.pick_image'))
+          .enabled(!this.extractingColor && !this.pickingImage)
           .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundBlurStyle(this.showBlurSlider ? this.blurNum : undefined)
           .opacity(this.showBlurSlider ? 1 : this.opacityNum / 100)
           .onClick(() => {
-            this.SelectImage();
+            this.selectImage();
           })
       }
       .margin({ bottom: 5, left: 16, right: 16 })
@@ -784,7 +773,7 @@ struct ThemeSetting {
    * @returns 亮度系数，1表示不调节
    */
   previewBrightnessFactor(): number {
-    const avgBrightness = this.selectResult !== undefined ? this.pickedAvgBrightness : BackgroundImage.avgBrightness;
+    const avgBrightness = this.pendingImagePath ? this.pickedAvgBrightness : BackgroundImage.avgBrightness;
     return computeAutoBrightFactor(avgBrightness, this.autoDecBright, resolveDarkMode(this.colorMode, this.getUIContext().getHostContext() as Context));
   }
 
@@ -810,9 +799,9 @@ struct ThemeSetting {
    * 草稿仅供本页预览，全应用生效与持久化仍需点击右上角"应用更改"
    */
   private async extractThemeFromImage(): Promise<void> {
-    if (this.extractingColor)
+    if (this.extractingColor || this.pickingImage || this.saving)
       return;
-    const sourcePath: string = this.selectResult !== undefined ? this.oriImgPath : BackgroundImage.imgPath;
+    const sourcePath: string = this.pendingImagePath || BackgroundImage.imgPath;
     if (sourcePath === '') {
       this.getUIContext().getPromptAction().showToast({ message: $r('app.string.no_bg_image_to_extract') });
       return;
@@ -835,105 +824,153 @@ struct ThemeSetting {
     }
   }
 
-  /**
-   * 应用并持久化全部设置。不重启应用：BackgroundImage 为响应式单例，
-   * 持久化并同步字段后调用 refreshDisplay() 即可让全应用UI热更新
-   */
   private async confirmAndApply(): Promise<void> {
-    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    // 深浅色模式：setColorMode即时生效；手动设置后收不到onConfigurationUpdate，需手动同步darkMode缓存
-    if (this.colorMode !== BackgroundImage.colorMode) {
+    if (this.saving || this.pickingImage || this.extractingColor)
+      return;
+    this.saving = true;
+    let message: ResourceStr = '保存失败，请重试';
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      let newPath = '';
       try {
-        context.getApplicationContext().setColorMode(this.colorMode);
+        if (this.pendingImagePath) {
+          newPath = BackgroundImage.basicDir + `/backgroundImage_${Date.now()}`;
+          await fileIo.copyFile(this.pendingImagePath, newPath);
+          await this.brightnessTask;
+        }
+        await this.savePreferences(newPath);
       } catch (error) {
-        console.error(`SetColorMode ERROR: ${JSON.stringify(error)}`);
+        if (newPath && fileIo.accessSync(newPath))
+          fileIo.unlinkSync(newPath);
+        throw error as Error;
       }
-      UnifiedPreferences.putSync('ColorMode', this.colorMode, false);
-      BackgroundImage.colorMode = this.colorMode;
-      BackgroundImage.syncDarkMode(context);
+      message = '设置已保存，应用失败，请重试';
+      this.applySavedTheme(context, newPath);
+      message = $r('app.string.apply_in_real_time');
+    } catch (error) {
+      console.error(`Apply theme failed: ${JSON.stringify(error)}`);
+    } finally {
+      this.saving = false;
     }
-    // 新背景图：以时间戳命名拷入沙箱（同名路径会命中图片缓存导致不刷新），成功后清理旧文件
-    let pickedImgPath: string | undefined = undefined;
-    if (this.selectResult !== undefined) {
-      try {
-        pickedImgPath = BackgroundImage.basicDir + `/backgroundImage_${Date.now()}`;
-        await fileIo.copyFile(this.oriImgPath, pickedImgPath);
-      } catch (error) {
-        pickedImgPath = undefined;
-        console.error('Copy image failed:', JSON.stringify(error));
+    try {
+      this.getUIContext().getPromptAction().showToast({ message });
+    } catch (error) {
+      console.error(`Show theme result failed: ${JSON.stringify(error)}`);
+    }
+  }
+
+  private async savePreferences(newPath: string): Promise<void> {
+    const store = UnifiedPreferences.preferenceInstance();
+    if (!store)
+      throw new Error('Preferences unavailable');
+
+    const values: Record<string, preferences.ValueType> = {
+      'ColorMode': this.colorMode,
+      'TitleBarMode': this.titleBarMode,
+      'ShowImage': this.isShown,
+      'BackgroundBlur': this.showBlurSlider,
+      'BlurLevel': this.blurNum,
+      'OpacityLevel': this.opacityNum,
+      'ThemeColor': this.selectedColor,
+      'ThemeIcons': this.themeIcons,
+      'BackgroundBrightness': this.imgBrightness,
+      'AutoDecBright': this.autoDecBright,
+      'AdaptSplit': this.adaptSplit
+    };
+    if (newPath) {
+      values['ImagePath'] = newPath;
+      values['ImageAvgBrightness'] = this.pickedAvgBrightness;
+    }
+    if (this.selectedColor === customPresetIndex) {
+      const colors = this.customColors();
+      values['CustomThemeAccent'] = colors.accentColor;
+      values['CustomThemeDarkAccentText'] = colors.darkAccentTextColor;
+      values['CustomThemeLightBg'] = colors.lightBgColor;
+      values['CustomThemeDarkBg'] = colors.darkBgColor;
+    }
+
+    // putSync 先修改内存，写盘失败时恢复本次改动，避免下次 flush 带上未保存的设置。
+    const previous = new Map<string, preferences.ValueType | undefined>();
+    try {
+      for (const key of Object.keys(values)) {
+        previous.set(key, store.hasSync(key) ? store.getSync(key, values[key]) : undefined);
+        store.putSync(key, values[key]);
       }
+      await store.flush();
+    } catch (error) {
+      previous.forEach((value: preferences.ValueType | undefined, key: string) => {
+        if (value === undefined)
+          store.deleteSync(key);
+        else
+          store.putSync(key, value);
+      });
+      throw error as Error;
     }
-    // 自定义取色：确认后才把草稿写入全局 customPreset，全应用随之刷新；未确认的草稿随离开设置页自然丢弃
+  }
+
+  private applySavedTheme(context: common.UIAbilityContext, newPath: string): void {
+    if (newPath) {
+      BackgroundImage.imgPath = newPath;
+      BackgroundImage.avgBrightness = this.pickedAvgBrightness;
+      this.pendingImagePath = '';
+      this.brightnessTask = undefined;
+      this.imgPreview = fileUri.getUriFromPath(newPath);
+    }
     if (this.selectedColor === customPresetIndex && this.draftCustom !== undefined) {
       BackgroundImage.applyCustomPreset(this.draftCustom);
       this.draftCustom = undefined;
     }
-    // 先持久化全部设置，再同步到响应式单例并重算显示状态
-    if (pickedImgPath !== undefined) {
-      BackgroundImage.cleanBackgroundFiles(pickedImgPath);
-      BackgroundImage.imgPath = pickedImgPath;
-      if (this.pickedAvgBrightness >= 0)
-        BackgroundImage.avgBrightness = this.pickedAvgBrightness;
-      UnifiedPreferences.putSync('ImagePath', pickedImgPath, false);
-      if (this.pickedAvgBrightness >= 0)
-        UnifiedPreferences.putSync('ImageAvgBrightness', this.pickedAvgBrightness, false);
-    }
     BackgroundImage.titleBarMode = this.titleBarMode;
-    UnifiedPreferences.putSync('TitleBarMode', this.titleBarMode, false);
     BackgroundImage.showImage = this.isShown;
     BackgroundImage.backgroundBlur = this.showBlurSlider;
     BackgroundImage.themeColor = this.selectedColor;
     BackgroundImage.themeIcons = this.themeIcons;
     BackgroundImage.autoDecBright = this.autoDecBright;
-    UnifiedPreferences.putSync('ShowImage', this.isShown, false);
-    UnifiedPreferences.putSync('BackgroundBlur', this.showBlurSlider, false);
-    UnifiedPreferences.putSync('BlurLevel', this.blurNum, false);
-    UnifiedPreferences.putSync('OpacityLevel', this.opacityNum, false);
-    UnifiedPreferences.putSync('ThemeColor', this.selectedColor, false);
-    UnifiedPreferences.putSync('ThemeIcons', this.themeIcons, false);
-    // 选中自定义取色主题时持久化整套配色，供应用重启后恢复自定义项
-    if (this.selectedColor === customPresetIndex) {
-      UnifiedPreferences.putSync('CustomThemeAccent', customPreset.accentColor, false);
-      UnifiedPreferences.putSync('CustomThemeDarkAccentText', customPreset.darkAccentTextColor, false);
-      UnifiedPreferences.putSync('CustomThemeLightBg', customPreset.lightBgColor, false);
-      UnifiedPreferences.putSync('CustomThemeDarkBg', customPreset.darkBgColor, false);
+    if (this.colorMode !== BackgroundImage.colorMode) {
+      context.getApplicationContext().setColorMode(this.colorMode);
+      BackgroundImage.colorMode = this.colorMode;
+      BackgroundImage.syncDarkMode(context);
     }
-    UnifiedPreferences.putSync('BackgroundBrightness', this.imgBrightness, false);
-    UnifiedPreferences.putSync('AutoDecBright', this.autoDecBright, false);
-    UnifiedPreferences.putSync('AdaptSplit', this.adaptSplit, false);
-    UnifiedPreferences.flush();
     BackgroundImage.refreshDisplay();
-    // 导航模式热更新：写偏好键adaptSplit（Index的.mode()绑定），实际模式仍由onNavigationModeChange写入isSplit供Webview判断
     AppStorage.setOrCreate('adaptSplit', this.adaptSplit);
+    if (newPath)
+      BackgroundImage.cleanBackgroundFiles(newPath);
   }
 
-  SelectImage() {
+  private async selectImage(): Promise<void> {
+    if (this.pickingImage || this.saving || this.extractingColor)
+      return;
+    this.pickingImage = true;
     try {
-      const photoSelectOptions = new photoAccessHelper.PhotoSelectOptions();
-      photoSelectOptions.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
-      photoSelectOptions.maxSelectNumber = 1;
-      const photoPicker = new photoAccessHelper.PhotoViewPicker();
-      photoPicker.select(photoSelectOptions).then((photoSelectResult: photoAccessHelper.PhotoSelectResult) => {
-        if (photoSelectResult.photoUris[0] !== undefined) {
-          this.selectResult = photoSelectResult.photoUris[0];
-          this.oriImgPath = new fileUri.FileUri(this.selectResult).path;
-          this.imageSize = fileIo.statSync(this.oriImgPath).size;
-          this.imgPreview = photoSelectResult.photoUris[0];
-          this.isShown = true;
-          this.pickedAvgBrightness = -1;
-          // 提前测量新图片的平均亮度，确认时随图片路径一起持久化
-          BackgroundImage.calculateBrightnessByDownSample(this.oriImgPath).then((avg: number) => {
-            if (this.selectResult === photoSelectResult.photoUris[0])
-              this.pickedAvgBrightness = avg;
-          }).catch((err: BusinessError) => {
-            console.error(`Calculate image brightness failed: ${JSON.stringify(err)}`);
-          });
-        }
-      }).catch((err: BusinessError) => {
-        console.error(`PhotoViewPicker failed: ${JSON.stringify(err)}`)
-      })
+      const options = new photoAccessHelper.PhotoSelectOptions();
+      options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
+      options.maxSelectNumber = 1;
+      const result = await new photoAccessHelper.PhotoViewPicker().select(options);
+      const uri = result.photoUris[0];
+      if (!uri)
+        return;
+      const path = new fileUri.FileUri(uri).path;
+      this.imageSize = fileIo.statSync(path).size;
+      this.pendingImagePath = path;
+      this.imgPreview = uri;
+      this.isShown = true;
+      this.pickedAvgBrightness = -1;
+      this.brightnessTask = this.measureBrightness(path);
     } catch (error) {
       console.error(`PhotoViewPicker failed: ${JSON.stringify(error)}`);
+    } finally {
+      this.pickingImage = false;
+    }
+  }
+
+  private async measureBrightness(path: string): Promise<void> {
+    try {
+      const brightness = await BackgroundImage.calculateBrightnessByDownSample(path);
+      if (this.pendingImagePath === path)
+        this.pickedAvgBrightness = brightness;
+    } catch (error) {
+      // 未测量时保留 -1，避免沿用上一张图片的亮度。
+      console.error(`Calculate image brightness failed: ${JSON.stringify(error)}`);
     }
   }
 }
