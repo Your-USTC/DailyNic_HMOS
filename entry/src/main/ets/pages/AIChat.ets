@@ -31,7 +31,7 @@ const GRID_HEIGHT = KEY_HEIGHT * 2.6 + KEY_GAP * 2;
 function displayTurn(turn: SavedTurn): SavedTurn {
   return {
     retry: turn.retry,
-    seq: turn.seq, question: turn.question, answer: turn.answer, reasoning: turn.reasoning,
+    seq: turn.seq, question: turn.question, answer: turn.answer, reasoning: turn.reasoning, steps: turn.steps,
     nickname: turn.nickname, avatar: turn.avatar, images: turn.images,
     files: turn.files?.map((file: ChatFile): ChatFile => {
       return { name: file.name, text: '' };
@@ -311,11 +311,11 @@ struct AIChat {
       }
       this.asking = false;
       const data = generation.interruption ? generation.retryData() : '';
-      if (generation.interruption && !reply.answer && !reply.reasoning && data === 'start') return;
+      if (generation.interruption && !reply.answer && !reply.reasoning && !reply.steps?.length && data === 'start') return;
       const updated: SavedTurn = {
         seq: turn.seq, question: turn.question, images: turn.images, files: turn.files, answer: reply.answer,
         retry: data && data !== 'start' ? 'tools' : data,
-        reasoning: reply.reasoning, nickname: persona.nickname, avatar: persona.avatarId
+        steps: reply.steps, reasoning: reply.reasoning, nickname: persona.nickname, avatar: persona.avatarId
       };
       await aiChatStore.updateAnswer(id, updated, data);
       if (id !== this.chatId) return;
@@ -595,6 +595,7 @@ struct AIChat {
         if (!this.pendingTurn || id !== this.chatId) return;
         this.pendingTurn.answer = part.answer;
         this.pendingTurn.reasoning = part.reasoning;
+        this.pendingTurn.steps = part.steps;
         if (this.ready) {
           this.controller.runJavaScript(`window.updateReply(${JSON.stringify(part)})`)
             .catch(() => this.renderFailed = true);
@@ -609,7 +610,7 @@ struct AIChat {
       if (generation.interruption && !generation.cancelled) {
         this.getUIContext().getPromptAction().showToast({ message: generation.interruption });
       }
-      const turn: ChatTurn = { question: question, images, files, answer: reply.answer, reasoning: reply.reasoning };
+      const turn: ChatTurn = { question: question, images, files, answer: reply.answer, steps: reply.steps, reasoning: reply.reasoning };
       const initialTitle = id ? '' : this.chatTitle;
       const saved = await aiChatStore.append(id, turn, persona, initialTitle,
         generation.interruption ? generation.retryData() : '');

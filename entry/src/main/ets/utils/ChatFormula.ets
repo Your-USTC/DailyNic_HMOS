@@ -46,6 +46,8 @@ export const FORMAT_SECTION = new FormulaSection('格式', 4, [
   new FormulaKey('斜体', '\\mathit{|x|}', '将文字或变量设为斜体', '*|文字|*'),
   new FormulaKey('删除线', '\\cancel{|x|}', '划去文字，公式中用斜线消去', '~~|文字|~~'),
   new FormulaKey('代码', '\\mathtt{|x|}', '插入行内代码，公式中使用等宽字体', '`|代码|`'),
+  new FormulaKey('编号', '\\text{|x|}', '插入有序列表项，行首以 1. 开头', '1. |列表项|'),
+  new FormulaKey('分点', '\\text{|x|}', '插入无序列表项，行首以 - 开头', '- |列表项|'),
   new FormulaKey('下划线', '\\underline{|x|}', '在公式下方画线'),
   new FormulaKey('上划线', '\\overline{|x|}', '在公式上方画线'),
   new FormulaKey('方框', '\\boxed{|x|}', '用方框突出公式'),

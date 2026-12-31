@@ -3,6 +3,8 @@ import { preferences } from '@kit.ArkData';
 
 export const PREF_NAME = 'unified_preference';
 export const CHAT_AUTO_TITLE_KEY = 'chatAutoTitle';
+/** 单次回复中 AI 调用工具的次数上限 */
+export const CHAT_TOOL_LIMIT_KEY = 'chatToolLimit';
 
 export const LAST_DAY_KEY = 'lastDay';
 export const TOTAL_DAYS_KEY = 'totalDays';

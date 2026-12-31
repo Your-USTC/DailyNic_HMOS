@@ -1,5 +1,5 @@
 import { ToolCall, ToolCalls, ToolDefinition, ToolFragment } from '../ai_tools/ChatTool';
-import type { ChatFile, ChatTurn } from './AIChatStore';
+import type { ChatFile, ChatStep, ChatTurn } from './AIChatStore';
 
 // Stored in providers.thinking_mode. Keep IDs stable across upgrades.
 export enum ThinkingMode {
@@ -99,6 +99,7 @@ interface ReplyMessage {
 }
 
 export interface ChatReply {
+  steps?: ChatStep[];
   calls?: ToolCall[];
   answer: string;
   reasoning?: string;
@@ -110,20 +111,26 @@ export interface ChatCheckpoint {
   followup: Message[];
   pending: ToolCall[];
   pages: Message[];
-  rounds: number;
   readSize: number;
   imageSize: number;
   pageCount: number;
-  reasoning: string;
+  steps?: ChatStep[];
+  reasoning?: string; // Legacy retry checkpoints.
 }
 
-export function cumulativeReply(previous: string, part: ChatReply): ChatReply {
-  const current = part.reasoning?.trim() || '';
-  return { answer: part.answer, reasoning: (previous && current ? previous + '\n\n' + current : previous || current) || undefined };
+export function cumulativeReply(previous: ChatStep[], part: ChatReply): ChatReply {
+  return { answer: part.answer, reasoning: part.reasoning, steps: previous.concat(part.steps ?? []) };
 }
 
-export function toolPreview(reply: ChatReply, mode: ThinkingMode): ChatReply {
-  return formatReply(reply.answer, reply.reasoning ?? '', mode, true);
+export function toolPreview(reply: ChatReply, mode: ThinkingMode): ChatStep[] {
+  return completedSteps(formatReply(reply.answer, reply.reasoning ?? '', mode, true));
+}
+
+function completedSteps(part: ChatReply): ChatStep[] {
+  const steps = part.steps?.slice() ?? [];
+  if (part.reasoning) steps.push({ kind: 'thought', text: part.reasoning });
+  if (part.answer) steps.push({ kind: 'text', text: part.answer });
+  return steps;
 }
 
 export function chatBody(model: string, prompt: string, turns: ChatTurn[], question: string,
@@ -162,24 +169,36 @@ export function chatBody(model: string, prompt: string, turns: ChatTurn[], quest
   return JSON.stringify(body);
 }
 
+function thinkingEnabled(mode: ThinkingMode): boolean {
+  return mode === ThinkingMode.DeepSeekOn || mode === ThinkingMode.QwenOn || mode === ThinkingMode.OpenAIOn;
+}
+
 function formatReply(content: string, thoughts: string, mode: ThinkingMode, partial: boolean): ChatReply {
   let answer = content.trim();
-  let reasoning = '';
-  if (mode === ThinkingMode.DeepSeekOn || mode === ThinkingMode.QwenOn || mode === ThinkingMode.OpenAIOn) {
-    reasoning = thoughts.trim();
-    if (partial && '<think>'.startsWith(answer)) answer = '';
-    if (answer.startsWith('<think>')) {
-      const end = answer.indexOf('</think>');
-      if (end >= 0) {
-        reasoning = reasoning || answer.slice(7, end).trim();
-        answer = answer.slice(end + 8).trim();
-      } else if (partial) {
+  if (!thinkingEnabled(mode)) return { answer };
+  const steps: ChatStep[] = [];
+  let reasoning = thoughts.trim();
+  if (partial && '<think>'.startsWith(answer)) answer = '';
+  while (answer.startsWith('<think>')) {
+    const end = answer.indexOf('</think>');
+    if (end < 0) {
+      if (partial) {
         reasoning = reasoning || answer.slice(7).trim();
         answer = '';
       }
+      break;
     }
+    reasoning = reasoning || answer.slice(7, end).trim();
+    answer = answer.slice(end + 8).trim();
+    const next = answer.indexOf('<think>');
+    if (next < 0) break;
+    if (reasoning) steps.push({ kind: 'thought', text: reasoning });
+    const between = answer.slice(0, next).trim();
+    if (between) steps.push({ kind: 'text', text: between });
+    reasoning = '';
+    answer = answer.slice(next);
   }
-  return { answer: answer, reasoning: reasoning || undefined };
+  return { answer, reasoning: reasoning || undefined, steps };
 }
 
 export function chatAnswer(body: string, mode: ThinkingMode = ThinkingMode.Unset): ChatReply | undefined {
@@ -214,6 +233,9 @@ export class ChatStream {
   private finishReason?: string;
   private mode: ThinkingMode;
   private buffer: string = '';
+  private completed: ChatStep[] = [];
+  private contentStart: number = 0;
+  private thoughtStart: number = 0;
   private content: string = '';
   private thoughts: string = '';
   private done: boolean = false;
@@ -252,9 +274,16 @@ export class ChatStream {
         }
         const delta = choice?.delta;
         if (delta?.tool_calls) this.calls.append(delta.tool_calls);
-        if (typeof delta?.content === 'string') this.content += delta.content;
         const thought = delta?.reasoning_content || delta?.reasoning;
-        if (typeof thought === 'string') this.thoughts += thought;
+        if (typeof thought === 'string' && thought) {
+          if (thinkingEnabled(this.mode) && this.content.slice(this.contentStart).trim()) {
+            this.completed.push(...completedSteps(this.currentPart()));
+            this.contentStart = this.content.length;
+            this.thoughtStart = this.thoughts.length;
+          }
+          this.thoughts += thought;
+        }
+        if (typeof delta?.content === 'string') this.content += delta.content;
       } catch {
         this.failed = true;
         return;
@@ -262,15 +291,23 @@ export class ChatStream {
     }
   }
 
+  private currentPart(): ChatReply {
+    return formatReply(this.content.slice(this.contentStart), this.thoughts.slice(this.thoughtStart), this.mode, true);
+  }
+
   preview(): ChatReply {
-    return formatReply(this.content, this.thoughts, this.mode, true);
+    return cumulativeReply(this.completed, this.currentPart());
   }
 
   finish(): ChatReply | undefined {
     if (this.buffer.trimStart().startsWith('{')) return chatAnswer(this.buffer, this.mode);
     this.push('\n');
     if (this.failed || (!this.done && !this.finished)) return undefined;
-    if (this.calls.hasCalls()) return toolReply(this.calls, this.content, this.thoughts, this.finishReason);
+    if (this.calls.hasCalls()) {
+      const raw = toolReply(this.calls, this.content, this.thoughts, this.finishReason);
+      if (raw) raw.steps = completedSteps(this.preview());
+      return raw;
+    }
     const reply = this.preview();
     return reply.answer ? reply : undefined;
   }

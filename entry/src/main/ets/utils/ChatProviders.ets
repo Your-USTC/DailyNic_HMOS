@@ -1,11 +1,12 @@
 import { ChatTool, runTool, ToolDefinition } from '../ai_tools/ChatTool';
+import { toolCallLimit } from '../ai_tools/Registry';
 import { relationalStore } from '@kit.ArkData';
 import { http } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
 import { hostContext } from '../constants/BasicConstants';
 import { READ_TOOL, readAttachment, ReadResult } from '../ai_tools/ReadTool';
 import { readPdfPage } from './ChatPdf';
-import { ChatFile, ChatTurn } from './AIChatStore';
+import { ChatFile, ChatStep, ChatTurn } from './AIChatStore';
 import { ChatImage, imageUrls } from './ChatImages';
 import { ChatCheckpoint, cumulativeReply, toolPreview, userContent, withFiles, Message, ChatStream, chatBody, chatEndpoint, ChatReply, Provider, ThinkingMode } from './ChatProtocol';
 import { USTC_ID_PREFIX } from './UstcPlatform';
@@ -17,7 +18,7 @@ export interface ProviderList {
 
 export class ChatGeneration {
   checkpoint?: ChatCheckpoint;
-  previousReasoning: string = '';
+  previousStepCount: number = 0;
   partial: ChatReply = { answer: '' };
   interruption: string = '';
 
@@ -29,9 +30,9 @@ export class ChatGeneration {
     if (last.role === 'assistant') {
       const previous = state.followup.slice(0, -1);
       const checkpoint: ChatCheckpoint = {
-        config: state.config, followup: previous, pending: [], pages: [], rounds: state.rounds - 1,
+        config: state.config, followup: previous, pending: [], pages: [],
         readSize: state.readSize, imageSize: state.imageSize, pageCount: state.pageCount,
-        reasoning: this.previousReasoning
+        steps: state.steps?.slice(0, this.previousStepCount)
       };
       return JSON.stringify(checkpoint);
     }
@@ -246,27 +247,37 @@ class ProviderStore {
     const config = JSON.stringify([item.id, item.endpoint, item.model, String(item.thinkingMode),
       String(item.multimodal), String(item.contextTurns), prompt, JSON.stringify(definitions)]);
     const state: ChatCheckpoint = resume && resume !== 'start' ? JSON.parse(resume) as ChatCheckpoint : {
-      config, followup: [], pending: [], pages: [], rounds: 0, readSize: 0, imageSize: 0, pageCount: 0, reasoning: ''
+      config, followup: [], pending: [], pages: [], readSize: 0, imageSize: 0, pageCount: 0, steps: []
     };
     if (state.config !== config) throw new Error('模型、人设或工具配置已变更，请从原消息重新生成');
     generation.checkpoint = state;
     const followup = state.followup;
-    if (state.reasoning) onUpdate({ answer: '', reasoning: state.reasoning });
+    const toolLimit = toolCallLimit();
+    const toolReplyCount = (): number => followup.filter((message: Message) => message.role === 'tool').length;
+    const steps: ChatStep[] = state.steps ?? [];
+    if (!state.steps && state.reasoning) steps.push({ kind: 'thought', text: state.reasoning });
+    state.steps = steps;
+    if (steps.length) onUpdate({ answer: '', steps });
+
     while (!generation.cancelled) {
       if (!state.pending.length) {
         const body = chatBody(item.model, prompt, history, withFiles(question, files), 0, item.thinkingMode, true, urls,
           historyImages, definitions, followup);
-        const update = (part: ChatReply): void => onUpdate(cumulativeReply(state.reasoning, part));
+        const update = (part: ChatReply): void => onUpdate(cumulativeReply(steps, part));
         const reply = await this.requestReply(item, key, body, generation, update,
           !!(images.length || imageSize || state.pageCount), definitions.length > 0);
         if (!reply || generation.cancelled) return undefined;
-        if (!reply.calls) return cumulativeReply(state.reasoning, reply);
-        const preview = cumulativeReply(state.reasoning, toolPreview(reply, item.thinkingMode));
-        onUpdate(preview);
-        if (!definitions.length || state.rounds >= 3) throw new Error('工具调用不可用或超过 3 轮限制');
-        generation.previousReasoning = state.reasoning;
-        state.rounds++;
-        state.reasoning = preview.reasoning ?? '';
+        if (!reply.calls) return cumulativeReply(steps, reply);
+        generation.previousStepCount = steps.length;
+        steps.push(...(reply.steps ?? toolPreview(reply, item.thinkingMode)));
+        if (!definitions.length || toolReplyCount() >= toolLimit) {
+          const error = !definitions.length ? '工具调用不可用' : `超过 ${toolLimit} 次工具调用上限`;
+          for (const call of reply.calls) {
+            steps.push({ kind: 'tool', text: call.function.name, args: call.function.arguments, result: error });
+          }
+          onUpdate({ answer: '', steps });
+          throw new Error(error);
+        }
         followup.push({ role: 'assistant', content: reply.answer, reasoning_content: reply.reasoning, tool_calls: reply.calls });
         state.pending = reply.calls.slice();
       }
@@ -274,7 +285,15 @@ class ProviderStore {
       while (state.pending.length) {
         if (generation.cancelled) return undefined;
         const call = state.pending[0];
-        if (available.length && call.function.name === 'read') {
+        const name = call.function.name;
+        const title = tools.find((tool: ChatTool) => tool.definition.name === name)?.title;
+        const step: ChatStep = {
+          kind: 'tool', text: title || (name === 'read' ? '读取附件' : name), args: call.function.arguments
+        };
+        onUpdate({ answer: '', steps: steps.concat([step]) });
+        if (toolReplyCount() >= toolLimit) {
+          followup.push({ role: 'tool', tool_call_id: call.id, content: '已达本次工具调用次数上限，请根据已有结果回答' });
+        } else if (available.length && call.function.name === 'read') {
           const result = await Promise.race([
             readAttachment(available, call.function.arguments, (id: string, page: number) =>
               readPdfPage(id, page, item.multimodal)),
@@ -299,11 +318,15 @@ class ProviderStore {
           if (generation.cancelled) return undefined;
           followup.push({ role: 'tool', tool_call_id: call.id, content: result });
         }
+        // Store a bounded text preview only. PDF page images stay in the request.
+        const output = followup[followup.length - 1].content as string;
+        step.result = output.length > 2000 ? output.slice(0, 2000) + '…（已截断）' : output;
+        steps.push(step);
         state.pending.shift();
       }
       followup.push(...state.pages);
       state.pages = [];
-      onUpdate({ answer: '', reasoning: state.reasoning || undefined });
+      onUpdate({ answer: '', steps });
     }
     return undefined;
   }

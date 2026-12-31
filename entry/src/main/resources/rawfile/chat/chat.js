@@ -76,23 +76,75 @@ function renderText(node, text) {
   }
 }
 
-function thinkingPanel(text) {
-  const panel = document.createElement('details');
-  panel.thoughts = text;
-  panel.className = 'thinking';
-  const summary = document.createElement('summary');
-  summary.textContent = '思考过程';
-  panel.append(summary);
-  panel.addEventListener('toggle', () => {
-    if (!panel.open || panel.childElementCount > 1) return;
-    const content = document.createElement('div');
-    renderText(content, panel.thoughts);
-    panel.append(content);
+function disclosure() {
+  const node = document.createElement('details');
+  node.append(document.createElement('summary'), document.createElement('div'));
+  return node;
+}
+
+function renderStep(row) {
+  const step = row.step;
+  if (step.kind !== 'text' && !row.open) return;
+  const body = step.kind === 'text' ? row : row.lastElementChild;
+  if (step.kind === 'tool') {
+    body.textContent = '调用参数\n' + (step.args || '{}') + '\n\n返回结果\n' + row.output;
+  } else {
+    renderText(body, step.text);
+  }
+}
+
+function renderSteps(panel) {
+  if (!panel.open) return;
+  const list = panel.lastElementChild;
+  let thought = 0;
+  panel.steps.forEach((step, index) => {
+    let row = list.children[index];
+    if (row?.step.kind !== step.kind) {
+      const next = step.kind === 'text' ? document.createElement('div') : disclosure();
+      next.className = step.kind;
+      if (step.kind !== 'text') next.addEventListener('toggle', () => renderStep(next));
+      if (row) row.replaceWith(next);
+      else list.append(next);
+      row = next;
+    }
+    if (step.kind === 'thought') thought++;
+    const output = step.result === undefined ? (panel.live ? '调用中…' : '已中断') : step.result || '（空）';
+    if (row.step?.text === step.text && row.output === output && row.step.args === step.args) return;
+    row.step = step;
+    row.output = output;
+    if (step.kind === 'thought') row.firstElementChild.textContent = '思考 ' + thought;
+    if (step.kind === 'tool') {
+      row.firstElementChild.textContent = '调用 ' + step.text + ' 工具 ' +
+        (step.result === undefined ? output : '已返回');
+    }
+    renderStep(row);
   });
+  while (list.childElementCount > panel.steps.length) list.lastElementChild.remove();
+}
+
+function thinkingPanel(turn, panel, live = false) {
+  const steps = [...(turn.steps || [])];
+  if (turn.reasoning) steps.push({ kind: 'thought', text: turn.reasoning });
+  if (!steps.length) {
+    panel?.remove();
+    return;
+  }
+  if (!panel) {
+    panel = disclosure();
+    panel.className = 'thinking';
+    panel.addEventListener('toggle', () => renderSteps(panel));
+  }
+  panel.steps = steps;
+  panel.live = live;
+  const tools = steps.filter(step => step.kind === 'tool');
+  const last = tools[tools.length - 1];
+  panel.firstElementChild.textContent = '思考过程' + (tools.length ? ' · ' + tools.length + ' 次工具调用' : '') +
+    (live && last && last.result === undefined ? ' · 正在调用' + last.text : '');
+  renderSteps(panel);
   return panel;
 }
 
-function reply(turn, avatarData) {
+function reply(turn, avatarData, previousPanel) {
   const name = turn.nickname || 'AI 助手';
   const node = bubble('assistant', turn.answer, name);
   const heading = document.createElement('div');
@@ -109,7 +161,8 @@ function reply(turn, avatarData) {
     avatar.append(image);
   }
   heading.append(avatar, name);
-  if (turn.reasoning) node.prepend(thinkingPanel(turn.reasoning));
+  const panel = thinkingPanel(turn, previousPanel);
+  if (panel) node.prepend(panel);
   node.prepend(heading);
   return node;
 }
@@ -155,7 +208,7 @@ function actionButton(label, action, seq) {
   return button;
 }
 
-function turnPair(turn, avatarData) {
+function turnPair(turn, avatarData, previousPanel) {
   const pair = document.createElement('div');
   pair.id = 'turn-' + turn.seq;
   const actions = document.createElement('div');
@@ -172,7 +225,7 @@ function turnPair(turn, avatarData) {
     actionButton('删除本轮', 'delete', turn.seq));
   pair.append(questionBubble(turn));
   if (turn.question) pair.append(actionButton('复制问题', 'copyQuestion', turn.seq));
-  pair.append(reply(turn, avatarData), actions);
+  pair.append(reply(turn, avatarData, previousPanel), actions);
   return pair;
 }
 
@@ -187,12 +240,10 @@ window.clearReply = () => {
 };
 
 window.renderTurn = (turn, avatar) => {
-  const expanded = pending?.panel?.open;
+  const previousPanel = pending?.panel;
   window.clearReply();
-  const pair = turnPair(turn, avatar);
+  const pair = turnPair(turn, avatar, previousPanel);
   document.getElementById('turn-' + turn.seq)?.replaceWith(pair);
-  const panel = pair.querySelector('details.thinking');
-  if (expanded && panel) panel.open = true;
 };
 
 window.startRegenerate = (seq, nickname, avatar) => {
@@ -223,20 +274,12 @@ window.startReply = (turn, avatar) => {
   window.scrollTo(0, document.documentElement.scrollHeight);
 };
 
-window.updateReply = ({ answer, reasoning }) => {
+window.updateReply = turn => {
   if (!pending) return;
   const follow = atBottom();
-  if (reasoning && !pending.panel) {
-    pending.panel = thinkingPanel(reasoning);
-    pending.body.before(pending.panel);
-  }
-  const panel = pending.panel;
-  if (panel && panel.thoughts !== reasoning) {
-    panel.thoughts = reasoning;
-    if (panel.open && panel.childElementCount > 1) renderText(panel.lastElementChild, reasoning);
-    else panel.querySelector('div')?.remove();
-  }
-  const text = answer || (reasoning ? '思考中…' : '生成中…');
+  pending.panel = thinkingPanel(turn, pending.panel, true);
+  if (pending.panel && !pending.panel.parentNode) pending.body.before(pending.panel);
+  const text = turn.answer || (turn.reasoning ? '思考中…' : '生成中…');
   if (pending.text !== text) {
     renderText(pending.body, text);
     pending.text = text;
@@ -246,14 +289,12 @@ window.updateReply = ({ answer, reasoning }) => {
 
 window.renderChat = (turns, reset, avatars = {}) => {
   const follow = reset || !pending || atBottom();
-  const expanded = !reset && pending?.panel?.open;
+  const previousPanel = reset ? undefined : pending?.panel;
   window.clearReply();
   if (reset) log.replaceChildren();
   for (const turn of turns) {
-    const pair = turnPair(turn, avatars[turn.avatar]);
+    const pair = turnPair(turn, avatars[turn.avatar], previousPanel);
     log.append(pair);
-    const panel = pair.querySelector('details.thinking');
-    if (expanded && panel) panel.open = true;
   }
   if (!follow) return;
   requestAnimationFrame(() => {

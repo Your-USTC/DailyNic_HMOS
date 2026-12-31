@@ -16,7 +16,15 @@ export interface ChatFile {
   text: string;
 }
 
+export interface ChatStep {
+  kind: string;
+  text: string;
+  args?: string;
+  result?: string;
+}
+
 export interface ChatTurn {
+  steps?: ChatStep[];
   files?: ChatFile[];
   images?: ChatImage[];
   question: string;
@@ -120,7 +128,9 @@ class AIChatStore {
     const migrate = !columns.columnNames.includes('images');
     const addFiles = !columns.columnNames.includes('files');
     const addRetry = !columns.columnNames.includes('retry');
+    const addSteps = !columns.columnNames.includes('steps');
     columns.close();
+    if (addSteps) await db.executeSql("ALTER TABLE turns ADD COLUMN steps TEXT NOT NULL DEFAULT '[]'");
     if (addRetry) await db.executeSql("ALTER TABLE turns ADD COLUMN retry TEXT NOT NULL DEFAULT ''");
     if (addFiles) await db.executeSql("ALTER TABLE turns ADD COLUMN files TEXT NOT NULL DEFAULT '[]'");
     if (migrate) await db.executeSql("ALTER TABLE turns ADD COLUMN images TEXT NOT NULL DEFAULT '[]'");
@@ -218,7 +228,7 @@ class AIChatStore {
     await this.write(async (tx: relationalStore.Transaction) => {
       const created = Date.now();
       seq = await tx.insert('turns', {
-        chat: chat, question: turn.question, answer: turn.answer, reasoning: turn.reasoning ?? '', created: created,
+        steps: JSON.stringify(turn.steps ?? []), chat: chat, question: turn.question, answer: turn.answer, reasoning: turn.reasoning ?? '', created: created,
         nickname: persona.nickname, avatar: persona.avatarId, images: JSON.stringify(turn.images ?? []),
         files: JSON.stringify(turn.files ?? []), retry: retry
       });
@@ -236,15 +246,15 @@ class AIChatStore {
     });
     hostContext().eventHub.emit(CHAT_CHANGED, '');
     return { id: chat, turn: { seq: seq, retry: retry && retry !== 'start' ? 'tools' : retry,
-      question: turn.question, answer: turn.answer, reasoning: turn.reasoning,
+      question: turn.question, answer: turn.answer, reasoning: turn.reasoning, steps: turn.steps,
       nickname: persona.nickname, avatar: persona.avatarId, images: turn.images, files: turn.files } };
   }
 
   async updateAnswer(id: string, turn: SavedTurn, retry: string = ''): Promise<void> {
     await this.write(async (tx: relationalStore.Transaction) => {
       const changed = await tx.execute(
-        'UPDATE turns SET answer = ?, reasoning = ?, nickname = ?, avatar = ?, retry = ? WHERE chat = ? AND seq = ?',
-        [turn.answer, turn.reasoning ?? '', turn.nickname, turn.avatar, retry, id, turn.seq]);
+        'UPDATE turns SET steps = ?, answer = ?, reasoning = ?, nickname = ?, avatar = ?, retry = ? WHERE chat = ? AND seq = ?',
+        [JSON.stringify(turn.steps ?? []), turn.answer, turn.reasoning ?? '', turn.nickname, turn.avatar, retry, id, turn.seq]);
       if (changed !== 1) throw new Error('该轮对话已不存在');
       await this.pruneAvatars(tx);
     });
@@ -320,12 +330,13 @@ class AIChatStore {
 
   private async readTurns(db: relationalStore.RdbStore | relationalStore.Transaction, id: string): Promise<SavedTurn[]> {
     const rows = await db.querySql('SELECT seq, question, answer, nickname, avatar, reasoning, images, files, ' +
-      "CASE WHEN retry = '' THEN '' WHEN retry = 'start' THEN 'start' ELSE 'tools' END " +
+      "CASE WHEN retry = '' THEN '' WHEN retry = 'start' THEN 'start' ELSE 'tools' END, steps " +
       'FROM turns WHERE chat = ? ORDER BY seq', [id]);
     const result: SavedTurn[] = [];
     try {
       while (rows.goToNextRow()) {
-        result.push({ seq: rows.getLong(0), retry: rows.getString(8), question: rows.getString(1), answer: rows.getString(2),
+        result.push({ steps: JSON.parse(rows.getString(9)) as ChatStep[],
+          seq: rows.getLong(0), retry: rows.getString(8), question: rows.getString(1), answer: rows.getString(2),
           nickname: rows.getString(3), avatar: rows.getString(4), reasoning: rows.getString(5),
           images: JSON.parse(rows.getString(6)) as ChatImage[], files: JSON.parse(rows.getString(7)) as ChatFile[] });
       }
@@ -353,8 +364,8 @@ class AIChatStore {
   async branch(id: string, seq: number): Promise<ChatBranch> {
     const branch: ChatBranch = { id: 'branch-' + util.generateRandomUUID(), turns: [] };
     await this.write(async (tx: relationalStore.Transaction) => {
-      await tx.execute(`INSERT INTO turns (chat, question, answer, created, nickname, avatar, reasoning, images, files, retry)
-        SELECT ?, question, answer, created, nickname, avatar, reasoning, images, files, retry FROM turns WHERE chat = ? AND seq <= ?
+      await tx.execute(`INSERT INTO turns (chat, question, answer, created, nickname, avatar, reasoning, images, files, steps, retry)
+        SELECT ?, question, answer, created, nickname, avatar, reasoning, images, files, steps, retry FROM turns WHERE chat = ? AND seq <= ?
         AND EXISTS (SELECT 1 FROM turns WHERE chat = ? AND seq = ?) ORDER BY seq`,
         [branch.id, id, seq, id, seq]);
       branch.turns = await this.readTurns(tx, branch.id);

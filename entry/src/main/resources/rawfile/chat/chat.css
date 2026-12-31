@@ -103,6 +103,11 @@ button:active { background: #8882; }
 .thinking { margin: 6px 0 10px; border-radius: 10px; background: #8881; font-size: 14px; }
 .thinking summary { padding: 10px 12px; cursor: pointer; color: var(--accent); user-select: none; }
 .thinking > div { padding: 0 12px 12px; opacity: .84; }
+.thinking details { border-left: 2px solid #8885; margin: 6px 0; }
+.thinking details summary { padding: 6px 10px; }
+.thinking details > div { padding: 0 10px 6px; }
+.thinking .tool > div { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.thinking .text { margin: 10px 0; }
 .thinking > div > :first-child { margin-top: 0; }
 .thinking > div > :last-child { margin-bottom: 0; }
 article:first-child, article > :first-child { margin-top: 0; }
