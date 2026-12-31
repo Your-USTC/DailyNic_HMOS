@@ -1,4 +1,5 @@
 import { fileIo } from '@kit.CoreFileKit';
+import { ChatModule } from './ChatModule';
 import * as ScheduleStorage from './ScheduleStorage';
 import * as ExamStorage from './ExamStorage';
 import * as TodoStorage from './TodoStorage';
@@ -43,21 +44,21 @@ export interface DataModuleHandler {
    * 采集本地数据用于导出。
    * @param stagingDir 本次导出的暂存目录，需要附带文件时写入其中
    */
-  collect(stagingDir: string): object,
+  collect(stagingDir: string): object | Promise<object>,
   /**
    * 校验归档中该模块的数据。
    * @param raw JSON.parse 得到的原始值
    * @returns 空串表示通过，否则为错误原因
    */
-  validate(raw: object): string,
+  validate(raw: object, archiveRoot: string): string,
   /**
    * 用归档数据覆盖本地数据。
    * @param raw 已通过 validate 的数据
    * @param archiveRoot 归档解压根目录
    */
-  apply(raw: object, archiveRoot: string): void,
+  apply(raw: object, archiveRoot: string): void | Promise<void>,
   /** 清空本地数据 */
-  clear(): void
+  clear(): void | Promise<void>
 }
 
 const EXAM_DATE_PATTERN: RegExp = /^\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}~\d{2}:\d{2}$/;
@@ -450,5 +451,5 @@ class PreferenceModule implements DataModuleHandler {
 
 /** 全部可导入导出的数据模块 */
 export const DATA_MODULES: DataModuleHandler[] = [
-  new ScheduleModule(), new ExamModule(), new TodoModule(), new PreferenceModule()
+  new ScheduleModule(), new ExamModule(), new TodoModule(), new ChatModule(), new PreferenceModule()
 ];

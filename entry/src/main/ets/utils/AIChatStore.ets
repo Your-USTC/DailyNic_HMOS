@@ -117,12 +117,29 @@ function chatSnippet(text: string, keyword: string): string {
   return result;
 }
 
+export interface ChatTable {
+  name: string;
+  strings: string[];
+  numbers: string[];
+}
+
+export const CHAT_TABLES: ChatTable[] = [
+  { name: 'avatars', strings: ['id', 'data'], numbers: [] },
+  { name: 'personas', strings: ['id', 'nickname', 'avatar', 'prompt'], numbers: ['active'] },
+  { name: 'chats', strings: ['id', 'title'], numbers: ['updatedAt', 'count', 'lastSeq', 'manualTitle'] },
+  { name: 'turns', strings: ['chat', 'question', 'answer', 'reasoning', 'nickname', 'avatar', 'images', 'files',
+    'steps', 'contextSummary', 'retry'], numbers: ['seq', 'created', 'promptTokens', 'contextKey'] }
+];
+
+export type ChatArchive = Record<string, relationalStore.ValuesBucket[]>;
+const CHAT_DB = 'ai_chat.db';
+
 class AIChatStore {
   private opening?: Promise<relationalStore.RdbStore>;
 
   private async open(): Promise<relationalStore.RdbStore> {
     const db = await relationalStore.getRdbStore(hostContext(), {
-      name: 'ai_chat.db', securityLevel: relationalStore.SecurityLevel.S3
+      name: CHAT_DB, securityLevel: relationalStore.SecurityLevel.S3
     });
     await db.executeSql(`CREATE TABLE IF NOT EXISTS turns (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL,
@@ -178,6 +195,52 @@ class AIChatStore {
       await tx.rollback();
       throw error as Error;
     }
+  }
+
+  async exportData(): Promise<ChatArchive> {
+    const db = await this.database();
+    const data: ChatArchive = {};
+    for (const table of CHAT_TABLES) {
+      const entries: relationalStore.ValuesBucket[] = [];
+      // 工具重试记录可能超过结果集单行限制，沿用分块读取逻辑。
+      const fields = table.strings.concat(table.numbers).map((key: string) =>
+        key === 'retry' ? "CASE WHEN retry = '' THEN '' ELSE 'tools' END AS retry" : key);
+      const rows = await db.querySql(`SELECT ${fields.join(',')} FROM ${table.name} ORDER BY rowid`);
+      try {
+        while (rows.goToNextRow()) {
+          entries.push(rows.getRow());
+        }
+      } finally {
+        rows.close();
+      }
+      if (table.name === 'turns') {
+        for (const entry of entries) {
+          if (entry.retry) entry.retry = await this.retryData(entry.chat as string, entry.seq as number);
+        }
+      }
+      data[table.name] = entries;
+    }
+    return data;
+  }
+
+  async replaceData(data: ChatArchive): Promise<void> {
+    await this.write(async (tx: relationalStore.Transaction) => {
+      for (const table of CHAT_TABLES) {
+        await tx.execute(`DELETE FROM ${table.name}`);
+        for (const row of data[table.name]) {
+          await tx.insert(table.name, row);
+        }
+      }
+    });
+  }
+
+  async clearData(): Promise<void> {
+    // 故障恢复时数据库可能已损坏，清空无需先打开或迁移。
+    if (this.opening) {
+      await (await this.opening).close();
+      this.opening = undefined;
+    }
+    await relationalStore.deleteRdbStore(hostContext(), CHAT_DB);
   }
 
   async personas(): Promise<Persona[]> {

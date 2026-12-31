@@ -1,13 +1,32 @@
 import UnifiedPreferences from '../utils/UnifyPreference';
+import { initHostContext } from '../constants/BasicConstants';
 import { common } from '@kit.AbilityKit';
 import { WantAbility } from '../utils/WantAbility';
 import { DATA_MODULES, DataModuleHandler } from '../utils/DataModules';
 import { ArchiveOutcome, ArchiveStatus, exportArchive, importArchive } from '../utils/DataArchive';
 
+const FIRST_CLEAR_ROW: string[] = ['schedule', 'exam', 'preference'];
+
 @Entry
 @Component
 struct FaultOccurred {
   @State busy: boolean = false;
+
+  aboutToAppear(): void {
+    initHostContext(this.hostContext());
+  }
+
+  private async runClear(module: DataModuleHandler): Promise<void> {
+    this.busy = true;
+    try {
+      await module.clear();
+      this.getUIContext().getPromptAction().showToast({ message: $r('app.string.clear_success') });
+    } catch (error) {
+      this.getUIContext().getPromptAction().showToast({ message: $r('app.string.clear_data_failed') });
+    } finally {
+      this.busy = false;
+    }
+  }
 
   private hostContext(): common.UIAbilityContext {
     return this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -27,8 +46,7 @@ struct FaultOccurred {
         value: $r('app.string.delete'),
         fontColor: $r('app.color.red'),
         action: () => {
-          module.clear();
-          this.getUIContext().getPromptAction().showToast({ message: $r('app.string.clear_success') });
+          this.runClear(module);
         }
       }
     });
@@ -64,6 +82,23 @@ struct FaultOccurred {
     this.showOutcome(outcome, $r('app.string.import_success'));
   }
 
+  @Builder
+  clearRow(modules: DataModuleHandler[]) {
+    Row({ space: 8 }) {
+      ForEach(modules, (module: DataModuleHandler) => {
+        Button(module.label)
+          .width('calc((100% - 16vp) / 3)')
+          .padding({ left: 4, right: 4 })
+          .fontSize(16)
+          .backgroundColor($r('app.color.red'))
+          .enabled(!this.busy)
+          .onClick(() => this.confirmClear(module));
+      }, (module: DataModuleHandler) => module.key)
+    }
+    .width('100%')
+    .justifyContent(FlexAlign.Center)
+  }
+
   build() {
     Scroll() {
       Column() {
@@ -81,18 +116,10 @@ struct FaultOccurred {
           .fontWeight(FontWeight.Bolder)
           .fontColor($r('app.color.red'));
         Column({ space: 8 }) {
-          Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
-            ForEach(DATA_MODULES, (module: DataModuleHandler) => {
-              Button(module.label)
-                .backgroundColor($r('app.color.red'))
-                .margin(4)
-                .enabled(!this.busy)
-                .onClick(() => this.confirmClear(module));
-            }, (module: DataModuleHandler) => module.key)
-          }
-          .width('100%')
+          this.clearRow(DATA_MODULES.filter((module: DataModuleHandler) => FIRST_CLEAR_ROW.includes(module.key)))
+          this.clearRow(DATA_MODULES.filter((module: DataModuleHandler) => !FIRST_CLEAR_ROW.includes(module.key)))
         }
-        .width(240)
+        .width('100%')
         .borderStyle(BorderStyle.Solid)
         .borderWidth(2)
         .borderColor($r('app.color.red'))
@@ -136,6 +163,7 @@ struct FaultOccurred {
           Row({ space: 8 }) {
             Button($r('app.string.normal_restart'))
               .layoutWeight(1)
+              .enabled(!this.busy)
               .onClick(() => {
                 UnifiedPreferences.putSync('RecoveryMode', false);
                 UnifiedPreferences.putSync('FaultOccurred', false);

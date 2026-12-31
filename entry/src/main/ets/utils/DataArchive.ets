@@ -155,7 +155,7 @@ export async function exportArchive(context: common.UIAbilityContext,
     const moduleKeys: string[] = [];
     for (let i = 0; i < modules.length; i++) {
       const module = modules[i];
-      writeText(`${stagingDir}/${module.key}.json`, JSON.stringify(module.collect(stagingDir)));
+      writeText(`${stagingDir}/${module.key}.json`, JSON.stringify(await module.collect(stagingDir)));
       moduleKeys.push(module.key);
     }
     const manifest: ArchiveManifest = {
@@ -247,7 +247,7 @@ export async function importArchive(context: common.UIAbilityContext,
       } catch (e) {
         return failed(`${module.key}.json 不是合法的 JSON`);
       }
-      const problem = module.validate(parsed);
+      const problem = module.validate(parsed, root);
       if (problem !== '') {
         return failed(problem);
       }
@@ -258,7 +258,7 @@ export async function importArchive(context: common.UIAbilityContext,
       return failed('备份中没有所选的数据');
     }
     for (let i = 0; i < selected.length; i++) {
-      selected[i].apply(payloads[i], root);
+      await selected[i].apply(payloads[i], root);
     }
     return {
       status: ArchiveStatus.Success,

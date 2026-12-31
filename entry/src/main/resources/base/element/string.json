@@ -969,6 +969,14 @@
       "value": "待办与作业"
     },
     {
+      "name": "data_module_chat",
+      "value": "AI 对话"
+    },
+    {
+      "name": "clear_data_failed",
+      "value": "清除数据失败"
+    },
+    {
       "name": "data_module_preference",
       "value": "首选项"
     },
@@ -994,7 +1002,7 @@
     },
     {
       "name": "data_archive_hint",
-      "value": "导入会覆盖已有数据"
+      "value": "导入会覆盖已有数据。AI 对话包含历史记录、角色和附件，不含模型提供商和密钥。请妥善保管备份。"
     },
     {
       "name": "export_success",
