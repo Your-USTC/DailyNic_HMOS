@@ -340,17 +340,32 @@ export struct AIChatHistory {
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
-      } else if (this.failed) {
-        Column() {
-          Button('历史记录读取失败，点击重试').backgroundColor(chatAccent()).fontColor(onChatAccent())
-            .onClick(() => this.reload(false, true))
+      } else if (this.failed || this.count === 0) {
+        Scroll() {
+          Column({ space: 12 }) {
+            Image(this.failed ? $r('app.media.error_board') :
+              (this.searchText.trim() ? $r('app.media.dizzy') : $r('app.media.lying_on_lounge')))
+              .width(150)
+              .height(this.failed || !this.searchText.trim() ? 100 : 150)
+              .objectFit(ImageFit.Contain)
+              .interpolation(ImageInterpolation.Medium)
+              .draggable(false)
+            if (this.failed) {
+              Button('历史记录读取失败，点击重试').backgroundColor(chatAccent()).fontColor(onChatAccent())
+                .onClick(() => this.reload(false, true))
+            } else {
+              Text(this.searchText.trim() === '' ? '发送第一条消息后，对话会保存在这里' : '没有找到匹配的对话')
+                .fontColor($r('app.color.transparent_text')).fontSize(14)
+                .textAlign(TextAlign.Center)
+            }
+          }
+          .width('100%')
+          .padding({ top: 15, bottom: 12 })
         }
         .width('100%')
         .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-      } else if (this.count === 0) {
-        Text(this.searchText.trim() === '' ? '发送第一条消息后，对话会保存在这里' : '没有找到匹配的对话')
-          .fontColor($r('app.color.transparent_text')).fontSize(14).padding(12)
+        .align(this.failed ? Alignment.Center : Alignment.Top)
+        .scrollBar(BarState.Off)
       } else {
         List({ space: 8, scroller: this.scroller }) {
           if (this.groups.length > 0) {
@@ -394,7 +409,7 @@ export struct AIChatHistory {
           } else if (this.hasMore) {
             ListItem() {
               Text('加载更多')
-                .fontSize(13).fontColor(chatAccent())
+                .fontSize(13).fontColor(BackgroundImage.accentForegroundColor)
                 .padding(8)
                 .onClick(() => this.loadMore())
             }
