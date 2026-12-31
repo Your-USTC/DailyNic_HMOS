@@ -144,23 +144,10 @@ class AIChatStore {
     await db.executeSql(`CREATE TABLE IF NOT EXISTS turns (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL,
       question TEXT NOT NULL, answer TEXT NOT NULL, reasoning TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL,
-      nickname TEXT NOT NULL DEFAULT 'AI 助手', avatar TEXT NOT NULL DEFAULT '')`);
-    const columns = await db.querySql('SELECT * FROM turns LIMIT 0');
-    const migrate = !columns.columnNames.includes('images');
-    const addFiles = !columns.columnNames.includes('files');
-    const addRetry = !columns.columnNames.includes('retry');
-    const addSteps = !columns.columnNames.includes('steps');
-    const addUsage = !columns.columnNames.includes('promptTokens');
-    const addKey = !columns.columnNames.includes('contextKey');
-    const addSummary = !columns.columnNames.includes('contextSummary');
-    columns.close();
-    if (addUsage) await db.executeSql('ALTER TABLE turns ADD COLUMN promptTokens INTEGER NOT NULL DEFAULT 0');
-    if (addKey) await db.executeSql('ALTER TABLE turns ADD COLUMN contextKey INTEGER NOT NULL DEFAULT 0');
-    if (addSummary) await db.executeSql("ALTER TABLE turns ADD COLUMN contextSummary TEXT NOT NULL DEFAULT ''");
-    if (addSteps) await db.executeSql("ALTER TABLE turns ADD COLUMN steps TEXT NOT NULL DEFAULT '[]'");
-    if (addRetry) await db.executeSql("ALTER TABLE turns ADD COLUMN retry TEXT NOT NULL DEFAULT ''");
-    if (addFiles) await db.executeSql("ALTER TABLE turns ADD COLUMN files TEXT NOT NULL DEFAULT '[]'");
-    if (migrate) await db.executeSql("ALTER TABLE turns ADD COLUMN images TEXT NOT NULL DEFAULT '[]'");
+      nickname TEXT NOT NULL DEFAULT 'AI 助手', avatar TEXT NOT NULL DEFAULT '',
+      images TEXT NOT NULL DEFAULT '[]', files TEXT NOT NULL DEFAULT '[]', retry TEXT NOT NULL DEFAULT '',
+      steps TEXT NOT NULL DEFAULT '[]', promptTokens INTEGER NOT NULL DEFAULT 0,
+      contextKey INTEGER NOT NULL DEFAULT 0, contextSummary TEXT NOT NULL DEFAULT '')`);
     await db.executeSql('CREATE INDEX IF NOT EXISTS chat_order ON turns(chat, seq)');
     // Both persona and turn avatar columns reference immutable local thumbnails.
     await db.executeSql('CREATE TABLE IF NOT EXISTS avatars (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL)');
@@ -235,7 +222,7 @@ class AIChatStore {
   }
 
   async clearData(): Promise<void> {
-    // 故障恢复时数据库可能已损坏，清空无需先打开或迁移。
+    // 故障恢复时数据库可能已损坏，清空无需先打开。
     if (this.opening) {
       await (await this.opening).close();
       this.opening = undefined;

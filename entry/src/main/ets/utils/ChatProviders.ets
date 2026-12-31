@@ -35,7 +35,7 @@ export class ChatGeneration {
       const checkpoint: ChatCheckpoint = {
         config: state.config, followup: previous, pending: [], pages: [],
         readSize: state.readSize, imageSize: state.imageSize, pageCount: state.pageCount,
-        steps: state.steps?.slice(0, this.previousStepCount)
+        steps: state.steps.slice(0, this.previousStepCount)
       };
       return JSON.stringify(checkpoint);
     }
@@ -85,13 +85,8 @@ class ProviderStore {
     await db.executeSql(`CREATE TABLE IF NOT EXISTS providers (
       id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, endpoint TEXT NOT NULL,
       model TEXT NOT NULL, secret TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0,
-      context_turns INTEGER NOT NULL DEFAULT 0, thinking_mode INTEGER NOT NULL DEFAULT 0)`);
-    const columns = await db.querySql('SELECT * FROM providers LIMIT 0');
-    const migrate = !columns.columnNames.includes('multimodal');
-    const addTokens = !columns.columnNames.includes('context_tokens');
-    columns.close();
-    if (addTokens) await db.executeSql(`ALTER TABLE providers ADD COLUMN context_tokens INTEGER NOT NULL DEFAULT ${DEFAULT_CONTEXT_TOKENS}`);
-    if (migrate) await db.executeSql('ALTER TABLE providers ADD COLUMN multimodal INTEGER NOT NULL DEFAULT 0');
+      context_turns INTEGER NOT NULL DEFAULT 0, thinking_mode INTEGER NOT NULL DEFAULT 0,
+      multimodal INTEGER NOT NULL DEFAULT 0, context_tokens INTEGER NOT NULL DEFAULT ${DEFAULT_CONTEXT_TOKENS})`);
     return db;
   }
 
@@ -313,9 +308,7 @@ class ProviderStore {
     const followup = state.followup;
     const toolLimit = toolCallLimit();
     const toolReplyCount = (): number => followup.filter((message: Message) => message.role === 'tool').length;
-    const steps: ChatStep[] = state.steps ?? [];
-    if (!state.steps && state.reasoning) steps.push({ kind: 'thought', text: state.reasoning });
-    state.steps = steps;
+    const steps = state.steps;
     if (steps.length) onUpdate({ answer: '', steps });
 
     let baseTokens = tokens;

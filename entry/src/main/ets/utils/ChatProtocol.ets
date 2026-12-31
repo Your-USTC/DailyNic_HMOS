@@ -133,8 +133,7 @@ export interface ChatCheckpoint {
   readSize: number;
   imageSize: number;
   pageCount: number;
-  steps?: ChatStep[];
-  reasoning?: string; // Legacy retry checkpoints.
+  steps: ChatStep[];
 }
 
 export function cumulativeReply(previous: ChatStep[], part: ChatReply): ChatReply {
