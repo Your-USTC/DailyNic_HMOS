@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
-<g fill="#4A90E2" fill-opacity="0.23"><rect x="2" y="2" width="44" height="44" rx="10"/></g>
-<g fill="#4A90E2" fill-opacity="0.52"><path fill-rule="evenodd" d="M24 18L16 36Q15 39 12 37L6 34Q4 30 8 30L13 32L18 19Z M24 15L31 20L39 18Q43 19 40 23L31 25Q30 25 28 24L23 20Z"/></g>
-<g fill="#4A90E2" fill-opacity="1"><circle cx="28" cy="10" r="4.5"/><path fill-rule="evenodd" d="M8 24L14 15Q16 13 20 13L24 14Q28 15 26 20L23 26L30 29Q31 29 32 32L34 40Q32 44 29 41L26 33L16 29L20 18L18 18L12 27Q7 29 8 24Z"/></g>
+<g fill="#4A90E2" fill-opacity="0.23"><path fill-rule="evenodd" d="M3 21H10Q13 23 10 25H3Q0 23 3 21Z M7 13H15L12 17H7Q4 15 7 13Z"/></g>
+<g fill="#4A90E2" fill-opacity="0.52"><path fill-rule="evenodd" d="M18 25L13 35L5 32C1 31 0 36 4 38L14 42Q17 43 19 40L26 29Z M29 14L35 20L43 16C47 14 49 20 45 22L36 27Q34 28 31 26L25 21Z"/></g>
+<g fill="#4A90E2" fill-opacity="1"><circle cx="32" cy="7.5" r="5.1"/><path fill-rule="evenodd" d="M10 22L17 13Q19 11 23 12L29 14Q33 15 31 20L26 27L34 31Q36 32 36 35L35 43C34.5 47 29 47 29 43V36L18 31Q14 29 17 24L21 18H20L14 25Q9 27 10 22Z"/></g>
 </svg>

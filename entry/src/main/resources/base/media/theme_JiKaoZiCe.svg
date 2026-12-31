@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
-<g fill="#4A90E2" fill-opacity="0.23"><rect x="3" y="5" width="42" height="32" rx="6"/></g>
-<g fill="#4A90E2" fill-opacity="0.52"><rect x="20" y="36" width="8" height="6" rx="1"/></g>
-<g fill="#4A90E2" fill-opacity="1"><rect x="10" y="13" width="4" height="16" rx="2"/><rect x="18" y="20" width="4" height="9" rx="2"/><rect x="26" y="16" width="4" height="13" rx="2"/><rect x="34" y="11" width="4" height="18" rx="2"/><rect x="12" y="40" width="24" height="4" rx="2"/></g>
+<g fill="#4A90E2" fill-opacity="0.23"><rect x="7" y="5" width="34" height="40" rx="6"/></g>
+<g fill="#4A90E2" fill-opacity="0.52"><rect x="23" y="18" width="13" height="3.5" rx="1.75"/><rect x="23" y="30" width="11" height="3.5" rx="1.75"/></g>
+<g fill="#4A90E2" fill-opacity="1"><rect x="16" y="2" width="16" height="9" rx="4"/><path fill-rule="evenodd" d="M11 20Q9 17 13 17L15 19L19 14Q22 13 22 16L16 23Q15 24 14 23Z M11 32Q9 29 13 29L15 31L19 26Q22 25 22 28L16 35Q15 36 14 35Z"/></g>
 </svg>

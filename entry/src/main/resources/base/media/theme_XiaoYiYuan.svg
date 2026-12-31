@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
-<g fill="#4A90E2" fill-opacity="0.23"><circle cx="24" cy="24" r="22"/></g>
-<g fill="#4A90E2" fill-opacity="0.52"><path fill-rule="evenodd" d="M8 37V15Q8 10 13 10H35Q40 10 40 15V37H29V29Q29 26 26 26H22Q19 26 19 29V37Z M12 19H16V23H12Z M32 19H36V23H32Z M12 27H16V31H12Z M32 27H36V31H32Z"/></g>
-<g fill="#4A90E2" fill-opacity="1"><path fill-rule="evenodd" d="M17 9Q17 5 21 5H27Q31 5 31 9V15Q31 19 27 19H21Q17 19 17 15Z M22.5 7.5V10.5H19.5V13.5H22.5V16.5H25.5V13.5H28.5V10.5H25.5V7.5Z"/><path fill-rule="evenodd" d="M8 35H19V39H8Q5 37 8 35Z M29 35H40Q43 37 40 39H29Z"/></g>
+<g fill="#4A90E2" fill-opacity="0.23"><rect x="3" y="16" width="42" height="25" rx="4"/></g>
+<g fill="#4A90E2" fill-opacity="0.52"><path fill-rule="evenodd" d="M10 41V10Q10 5 15 5H33Q38 5 38 10V41H29V32Q29 30 27 30H21Q19 30 19 32V41Z M14 23H19V27H14Z M22 23H26V27H22Z M29 23H34V27H29Z"/></g>
+<g fill="#4A90E2" fill-opacity="1"><rect x="2" y="38" width="17" height="4" rx="2"/><rect x="29" y="38" width="17" height="4" rx="2"/><path fill-rule="evenodd" d="M21.5 7H26.5V11H31V16H26.5V20H21.5V16H17V11H21.5Z"/></g>
 </svg>

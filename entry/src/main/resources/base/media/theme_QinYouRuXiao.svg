@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
-<g fill="#4A90E2" fill-opacity="0.23"><rect x="2" y="2" width="44" height="44" rx="10"/></g>
-<g fill="#4A90E2" fill-opacity="0.52"><circle cx="21" cy="17" r="7"/><path fill-rule="evenodd" d="M8 35Q9 25 21 25H25Q19 30 22 38H11Q8 38 8 35Z"/></g>
-<g fill="#4A90E2" fill-opacity="1"><path fill-rule="evenodd" d="M23 33A9.5 9.5 0 1 0 42 33A9.5 9.5 0 1 0 23 33ZM26 33A6.5 6.5 0 1 0 39 33A6.5 6.5 0 1 0 26 33Z"/><rect x="31" y="28" width="3" height="7" rx="1.5"/><rect x="31" y="32" width="6" height="3" rx="1.5"/></g>
+<g fill="#4A90E2" fill-opacity="0.23"><rect x="6" y="9" width="36" height="34" rx="6"/></g>
+<g fill="#4A90E2" fill-opacity="0.52"><circle cx="18" cy="22" r="5"/><path fill-rule="evenodd" d="M9 35Q10 28 18 28Q23 28 24 32V37H11Q9 37 9 35Z"/></g>
+<g fill="#4A90E2" fill-opacity="1"><rect x="16" y="3" width="16" height="10" rx="4"/><path fill-rule="evenodd" d="M35 22A11.5 11.5 0 1 1 35 45A11.5 11.5 0 1 1 35 22Z M27 32H35V28L42 33.5L35 39V35H27Z"/></g>
 </svg>

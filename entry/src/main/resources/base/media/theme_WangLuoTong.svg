@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
-<g fill="#4A90E2" fill-opacity="0.23"><path fill-rule="evenodd" d="M18 4Q20 3 22 4L35 12Q37 13 37 15V30Q37 32 35 33L22 41Q20 42 18 41L5 33Q3 32 3 30V15Q3 13 5 12Z"/></g>
-<g fill="#4A90E2" fill-opacity="0.52"><path fill-rule="evenodd" d="M38 17L44 21Q46 22 46 24V36Q46 38 44 39L34 45Q32 46 30 45L24 41L36 34Q38 33 38 30Z"/></g>
-<g fill="#4A90E2" fill-opacity="1"><path fill-rule="evenodd" d="M10 17Q20 8 30 17A2 2 0 0 1 27 20Q20 14 13 20A2 2 0 0 1 10 17ZM14 23Q20 17 26 23A2 2 0 0 1 23 26Q20 23 17 26A2 2 0 0 1 14 23Z"/><circle cx="20" cy="30" r="2.7"/></g>
+<g fill="#4A90E2" fill-opacity="0.23"><path fill-rule="evenodd" d="M17 4Q20 2 23 4L35 11Q38 12.5 38 16V29Q38 32 35 34L23 41Q20 43 17 41L5 34Q2 32 2 29V16Q2 13 5 11Z"/></g>
+<g fill="#4A90E2" fill-opacity="0.52"><path fill-rule="evenodd" d="M41 18L44 20Q46 21 46 24V35Q46 38 43 40L34 45Q31 47 28 45L26 43L37 36.5Q41 34 41 29Z"/></g>
+<g fill="#4A90E2" fill-opacity="1"><path fill-rule="evenodd" d="M8 17Q20 6.5 32 17C34.5 19.5 31.5 23 29 20.5Q20 13 11 20.5C8.5 23 5.5 19.5 8 17Z M13 23Q20 16.5 27 23C29.5 25.5 26.5 29 24 26.5Q20 23 16 26.5C13.5 29 10.5 25.5 13 23Z"/><circle cx="20" cy="31" r="2.8"/></g>
 </svg>

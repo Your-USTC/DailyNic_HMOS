@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
-<g fill="#4A90E2" fill-opacity="0.23"><circle cx="24" cy="24" r="22"/></g>
-<g fill="#4A90E2" fill-opacity="0.52"><rect x="2" y="4" width="15" height="7" rx="3.5"/><rect x="31" y="37" width="15" height="7" rx="3.5"/><rect x="17" y="18" width="19" height="6" rx="3"/></g>
-<g fill="#4A90E2" fill-opacity="1"><path fill-rule="evenodd" d="M3 17H11A4 4 0 0 1 11 25H7A2 2 0 0 0 7 29H18A5 5 0 0 1 18 39H16V44Q4 39 2 26Q1.5 21 3 17ZM41 11H28A4 4 0 0 0 28 19H36A3 3 0 0 1 36 25H33A4 4 0 0 0 33 33H44Q49 22 41 11Z"/></g>
+<g fill="#4A90E2" fill-opacity="0.23"><circle cx="23" cy="23" r="18"/></g>
+<g fill="#4A90E2" fill-opacity="0.52"><path fill-rule="evenodd" d="M5 21Q9 3 27 5Q17 6 16 21Z M19 21Q20 4 25 6Q30 8 31 21Z M34 21Q33 10 29 6Q39 10 41 21Z M5 24H16L17 30L8 34Z M19 24H30L20 29Z M15 39L21 36L25 41Q19 42 15 39Z M27 40L32 31L41 25Q39 37 27 40Z"/></g>
+<g fill="#4A90E2" fill-opacity="1"><path fill-rule="evenodd" d="M3 30C-6 49 23 42 40 21L45 22L46 19L42 16L45 9Q46 5 42 7L36 13L29 11L27 14L33 18C22 34 0 44 3 30Z"/></g>
 </svg>
