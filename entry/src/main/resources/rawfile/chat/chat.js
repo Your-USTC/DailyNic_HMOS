@@ -1,5 +1,9 @@
 'use strict';
 
+// ArkUI handles attachments. Keep the browser from opening dropped files.
+window.addEventListener('dragover', event => event.preventDefault());
+window.addEventListener('drop', event => event.preventDefault());
+
 const log = document.querySelector('main');
 
 window.setChatTheme = ([fill, foreground, lightInk, darkInk, lightBubble, darkBubble], wallpaper) => {
@@ -235,6 +239,7 @@ let pending;
 const atBottom = () => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 24;
 
 window.clearReply = () => {
+  pending?.status?.stop();
   (pending?.node ?? pending?.pair)?.remove();
   pending = undefined;
 };
@@ -274,13 +279,119 @@ window.startReply = (turn, avatar) => {
   window.scrollTo(0, document.documentElement.scrollHeight);
 };
 
+// Draw in a 24 × 24 coordinate system centered on the nucleus.
+function drawReplyIcon(ctx, time, blend, colors) {
+  const { sin, cos, PI } = Math;
+  const mix = (a, b) => a + (b - a) * blend;
+  function dot(x, y, radius, color, opacity) {
+    ctx.globalAlpha = opacity;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, 2 * PI);
+    ctx.fill();
+  }
+  ctx.clearRect(-12, -12, 24, 24);
+  colors.forEach((color, i) => {
+    const angle = i * PI / 3 + time * .19;
+    const c = cos(angle), s = sin(angle);
+    const amplitude = 6 + 1.45 * sin(2.5 * time + i);
+    // Each point on an ellipse unfolds to the same fraction along a wave.
+    function point(u) {
+      const x = 10 * cos(2 * PI * u), y = 3.65 * sin(2 * PI * u);
+      const v = 2 * u - 1;
+      const wave = (1 - v * v) * sin(v * 5.5 - time * 4 + i * 1.15) * amplitude;
+      return [mix(x * c - y * s, 10 * v), mix(x * s + y * c, wave)];
+    }
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = mix(.43, .95 - i * .18);
+    ctx.lineWidth = mix(.72, 1.28);
+    ctx.beginPath();
+    for (let j = 0; j <= 80; j++) ctx.lineTo(...point(j / 80));
+    ctx.stroke();
+
+    if (blend === 1) return;
+    const phase = time * (2.25 + i * .28) + i * 2.1;
+    const head = phase / (2 * PI) % 1;
+    ctx.lineWidth = 1.05;
+    for (let j = 16; j > 0; j--) {
+      const u = head - j / 80;
+      if (u < 0 && blend > 0) continue;
+      ctx.globalAlpha = (1 - j / 17) * (1 - blend);
+      ctx.beginPath();
+      ctx.moveTo(...point(u));
+      ctx.lineTo(...point(u + 1 / 80));
+      ctx.stroke();
+    }
+    const [x, y] = point(head);
+    const radius = (1.32 + .22 * sin(phase)) * (1 - blend);
+    dot(x, y, radius * 1.75, color, .13 * (1 - blend));
+    dot(x, y, radius, color, 1 - blend);
+    dot(x - .24, y - .32, radius * .32, 'white', .75 * (1 - blend));
+  });
+  if (blend < 1) {
+    const radius = (1.65 + .22 * sin(3 * time)) * (1 - blend);
+    dot(0, 0, radius * 1.6, colors[0], .12);
+    dot(0, 0, radius, colors[0], 1);
+    dot(-.35, -.4, radius * .35, colors[1], .9);
+  }
+}
+
 function replyStatus() {
   const status = document.createElement('p');
   status.className = 'reply-status';
   status.setAttribute('role', 'status');
-  status.append(document.createElement('span'));
-  for (let i = 0; i < 3; i++) status.append(document.createElement('i'));
-  return status;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 96;
+  canvas.setAttribute('aria-hidden', 'true');
+  const label = document.createElement('span');
+  status.append(canvas, label);
+  const ctx = canvas.getContext('2d');
+  ctx?.setTransform(4, 0, 0, 4, 48, 48);
+  if (ctx) ctx.lineCap = 'round';
+  else canvas.hidden = true;
+
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const lightColors = ['#0040c0', '#039fcf', '#6254e4'];
+  const darkColors = ['#a8c5ff', '#66dffe', '#b0a2ff'];
+  let progress, target, frame, previous, time = 0;
+  function paint(now) {
+    if (!ctx || !status.isConnected) return;
+    const dt = Math.min(.05, Math.max(0, (now - previous) / 1000));
+    previous = now;
+    time += dt;
+    const delta = target - progress;
+    progress += Math.sign(delta) * Math.min(Math.abs(delta), dt / .85);
+    const blend = progress * progress * (3 - 2 * progress);
+    drawReplyIcon(ctx, time, blend, dark.matches ? darkColors : lightColors);
+    if (!reduced.matches) frame = requestAnimationFrame(paint);
+  }
+  function refresh() {
+    cancelAnimationFrame(frame);
+    if (reduced.matches) progress = target;
+    previous = performance.now();
+    paint(previous);
+  }
+  dark.addEventListener('change', refresh);
+  reduced.addEventListener('change', refresh);
+  return {
+    element: status,
+    update(thinking) {
+      const next = thinking ? 0 : 1;
+      if (target === next) return;
+      target = next;
+      label.textContent = thinking ? '思考中…' : '生成中…';
+      if (progress === undefined || reduced.matches) {
+        progress = target;
+        refresh();
+      }
+    },
+    stop() {
+      cancelAnimationFrame(frame);
+      dark.removeEventListener('change', refresh);
+      reduced.removeEventListener('change', refresh);
+    }
+  };
 }
 
 window.updateReply = turn => {
@@ -291,13 +402,12 @@ window.updateReply = turn => {
   if (!turn.answer) {
     if (!pending.status) {
       pending.status = replyStatus();
-      pending.body.replaceChildren(pending.status);
+      pending.body.replaceChildren(pending.status.element);
       pending.text = '';
     }
-    const label = pending.status.firstElementChild;
-    const text = turn.reasoning ? '思考中' : '生成中';
-    if (label.textContent !== text) label.textContent = text;
+    pending.status.update(turn.reasoning);
   } else if (pending.text !== turn.answer) {
+    pending.status?.stop();
     renderText(pending.body, turn.answer);
     pending.status = undefined;
     pending.text = turn.answer;

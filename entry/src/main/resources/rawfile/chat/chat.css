@@ -100,22 +100,31 @@ button:active { background: #8882; }
   color: var(--on-fill);
 }
 .identity img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--surface); }
-.reply-status { display: flex; align-items: center; gap: .25em; color: var(--accent); }
-.reply-status span { margin-right: .2em; }
-.reply-status i {
-  width: .28em;
-  height: .28em;
-  border-radius: 50%;
-  background: currentColor;
+.reply-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+  --shine: #43bafa;
+}
+.reply-status canvas { width: 24px; height: 24px; }
+@media (prefers-color-scheme: dark) {
+  .reply-status { --shine: #dcfbff; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .reply-status i { animation: reply-wave 1.4s ease-in-out infinite; opacity: .4; }
-  .reply-status i:nth-of-type(2) { animation-delay: .15s; }
-  .reply-status i:nth-of-type(3) { animation-delay: .3s; }
+  @supports (background-clip: text) or (-webkit-background-clip: text) {
+    .reply-status span {
+      background: linear-gradient(105deg, var(--accent) 35%, var(--shine) 50%, var(--accent) 65%)
+        100% 0 / 300% 100% no-repeat;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      animation: reply-glint 3.6s ease infinite;
+    }
+  }
 }
-@keyframes reply-wave {
-  0%, 50%, 100% { transform: translateY(0); opacity: .4; }
-  25% { transform: translateY(-.22em); opacity: 1; }
+@keyframes reply-glint {
+  65%, 100% { background-position: 0 0; }
 }
 .thinking { margin: 6px 0 10px; border-radius: 10px; background: #8881; font-size: 14px; }
 .thinking summary { padding: 10px 12px; cursor: pointer; color: var(--accent); user-select: none; }
