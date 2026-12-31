@@ -1,4 +1,3 @@
-import { chatAccent } from './ChatTheme';
 import BackgroundImage from '../utils/BgImageManager';
 import { resetTimeLabel, UstcKeyUsage, yuanLabel } from '../utils/UstcPlatform';
 
@@ -36,8 +35,8 @@ export function UstcUsageCard(params: UstcUsageCardParams) {
   Column({ space: 8 }) {
     Row() {
       Column() {
-        Text('用量详情').fontSize(17).fontWeight(FontWeight.Medium).width('100%')
-        Text('学校提供的额度仅供展示，实际免费使用').fontSize(12).width('100%')
+        Text('学校模型用量详情').fontSize(17).fontWeight(FontWeight.Medium).width('100%')
+        Text('额度仅供展示，实际免费使用').fontSize(12).width('100%')
       }.layoutWeight(1)
       Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
         Image($r('app.media.refresh')).width(20).height(20).draggable(false)
@@ -51,7 +50,7 @@ export function UstcUsageCard(params: UstcUsageCardParams) {
     .width('100%')
     if (params.loading) {
       Row({ space: 8 }) {
-        LoadingProgress().width(20).height(20).color(chatAccent())
+        LoadingProgress().width(20).height(20).color(BackgroundImage.accentForegroundColor)
         Text('正在查询…').fontSize(14)
       }
       .width('100%')
