@@ -1,4 +1,4 @@
-import BackgroundImage, { presetColor } from '../utils/BgImageManager';
+import BackgroundImage, { presetColor, resolveAccentForegroundColor } from '../utils/BgImageManager';
 
 export function chatAccent(): string {
   return (presetColor[BackgroundImage.themeColor] ?? presetColor[0]).accentColor;
@@ -16,15 +16,8 @@ export function onChatAccent(): string {
   return luminance > 0.179 ? '#000000' : '#ffffff';
 }
 
-// Text and icons need a darker tint on light cards and a lighter tint on dark cards.
 export function chatInk(dark: boolean = BackgroundImage.darkMode): string {
-  const accent = chatAccent();
-  let result = '#';
-  for (let i = 1; i < 7; i += 2) {
-    const channel = parseInt(accent.slice(i, i + 2), 16);
-    result += Math.round(channel * 0.45 + (dark ? 255 * 0.55 : 0)).toString(16).padStart(2, '0');
-  }
-  return result;
+  return resolveAccentForegroundColor(presetColor[BackgroundImage.themeColor] ?? presetColor[0], dark);
 }
 
 @Builder

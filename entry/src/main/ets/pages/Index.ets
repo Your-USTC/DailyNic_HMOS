@@ -558,7 +558,7 @@ struct Index {
   private categoryColor(selected: boolean): ResourceColor {
     const dark = BackgroundImage.titleBarMode === ThemeColorMode.DARK;
     if (BackgroundImage.titleBarMode === ThemeColorMode.SYSTEM)
-      return selected ? presetColor[BackgroundImage.themeColor].accentColor : $r('app.color.normal_text');
+      return selected ? BackgroundImage.accentForegroundColor : $r('app.color.normal_text');
     if (selected)
       return dark ? '#FFFFFF' : '#000000';
     return dark ? '#CCFFFFFF' : '#CC000000';

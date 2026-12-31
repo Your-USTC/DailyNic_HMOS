@@ -426,7 +426,7 @@ struct ChatProviders {
     .width('100%')
     .padding(item.id === this.active ? 13 : 16)
     .borderRadius(20)
-    .borderColor(item.id === this.active ? chatAccent() : undefined)
+    .borderColor(item.id === this.active ? BackgroundImage.accentForegroundColor : undefined)
     .borderWidth(item.id === this.active ? 3 : undefined)
     .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
     .backgroundBlurStyle(BackgroundImage.blurLevel)

@@ -738,7 +738,7 @@ struct Schedule {
                   Image($r('app.media.default_semester'))
                     .height(22)
                     .width(22)
-                    .fillColor(this.semesterIndexOf(semester) === this.defaultSemester ? presetColor[BackgroundImage.themeColor].accentColor : undefined)
+                    .fillColor(this.semesterIndexOf(semester) === this.defaultSemester ? BackgroundImage.accentForegroundColor : undefined)
                 }
                 .height(40)
                 .width(40)
@@ -841,7 +841,7 @@ struct Schedule {
                   .buttonStyle(ButtonStyleMode.NORMAL)
                   .height(30)
                   .borderRadius(15)
-                  .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+                  .fontColor(BackgroundImage.accentForegroundColor)
                   .onClick(() => {
                     const idx = this.semesterIndexOf(semester);
                     if (idx < 0) {
@@ -852,7 +852,7 @@ struct Schedule {
                       end: new Date(4133865600000),
                       selected: new Date(semester.beginTime),
                       showTime: false,
-                      selectedTextStyle: { color: presetColor[BackgroundImage.themeColor].accentColor },
+                      selectedTextStyle: { color: BackgroundImage.accentForegroundColor },
                       onDateAccept: (value: Date) => {
                         ScheduleManager.changeSemesterStartTime(idx, value.setHours(0, 0, 0, 0) - 86400000 * value.getDay());
                         if (this.displayTerm === idx) {
@@ -883,7 +883,7 @@ struct Schedule {
             .alignItems(HorizontalAlign.Start)
             .padding(this.semesterIndexOf(semester) === this.displayTerm ? 7 : 10)
             .borderRadius(20)
-            .borderColor(this.semesterIndexOf(semester) === this.displayTerm ? presetColor[BackgroundImage.themeColor].accentColor : undefined)
+            .borderColor(this.semesterIndexOf(semester) === this.displayTerm ? BackgroundImage.accentForegroundColor : undefined)
             .borderWidth(this.semesterIndexOf(semester) === this.displayTerm ? 3 : undefined)
             .backgroundColor($r('app.color.grid_background'))
             .onClick(() => {

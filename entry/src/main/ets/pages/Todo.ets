@@ -149,7 +149,7 @@ struct TodoPage {
   @State draftTypeOptions: SegmentButtonOptions = SegmentButtonOptions.capsule({
     buttons: [{ text: '待办事项' }, { text: '作业' }] as SegmentButtonItemTuple,
     multiply: false,
-    fontColor: presetColor[BackgroundImage.themeColor].accentColor,
+    fontColor: BackgroundImage.accentForegroundColor,
     selectedFontColor: '#ffffff',
     backgroundColor: '#33888888',
     selectedBackgroundColor: presetColor[BackgroundImage.themeColor].accentColor
@@ -180,7 +180,7 @@ struct TodoPage {
     }
     // SegmentButton 的颜色保存在 options 中，主题变化时需手动同步
     const accent = presetColor[BackgroundImage.themeColor].accentColor;
-    this.draftTypeOptions.fontColor = accent;
+    this.draftTypeOptions.fontColor = BackgroundImage.accentForegroundColor;
     this.draftTypeOptions.selectedBackgroundColor = accent;
     const courseSet: string[] = [];
     getItems().forEach((item: TodoItem): void => {
@@ -709,7 +709,7 @@ struct TodoPage {
       .fontSize(13)
       .height(34)
       .padding({ left: 12, right: 12 })
-      .fontColor(active ? Color.White : presetColor[BackgroundImage.themeColor].accentColor)
+      .fontColor(active ? Color.White : BackgroundImage.accentForegroundColor)
       .backgroundColor(active ? presetColor[BackgroundImage.themeColor].accentColor :
         $r('app.color.list_item_count_background'))
       .hitTestBehavior(this.selecting ? HitTestMode.None : HitTestMode.Default)
@@ -736,7 +736,7 @@ struct TodoPage {
         Text() {
           if (indexed.item.course) {
             Span(indexed.item.course)
-              .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+              .fontColor(BackgroundImage.accentForegroundColor)
               // .padding({ left: 6, right: 6, top: 1, bottom: 1 })
               // .borderRadius(4)
               // .backgroundColor($r('app.color.list_item_count_background'))
@@ -774,7 +774,7 @@ struct TodoPage {
               .map((ch: SubmitChannel): string => CHANNEL_NAMES[ch])
               .join(' / '))
               .fontSize(11)
-              .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+              .fontColor(BackgroundImage.accentForegroundColor)
               .opacity(0.85)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -1041,21 +1041,21 @@ struct TodoPage {
 
               Text(`\udb80\udfda ${this.draftBeginDate}`)
                 .fontSize(14)
-                .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+                .fontColor(BackgroundImage.accentForegroundColor)
                 .padding({ left: 12, right: 12, top: 6, bottom: 6 })
                 .borderRadius(16)
                 .backgroundColor($r('app.color.list_item_count_background'))
-                .border({ width: 1, color: presetColor[BackgroundImage.themeColor].accentColor })
+                .border({ width: 1, color: BackgroundImage.accentForegroundColor })
                 .visibility(this.draftBeginDisabled ? Visibility.None : Visibility.Visible)
                 .onClick(() => this.pickDate(false))
               Text(this.draftBeginDisabled ? $r('app.string.not_specify') : `\udb81\udc8e ${this.pad2(this.beginHour)}:${this.pad2(this.beginMinute)}`)
                 .fontSize(14)
-                .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+                .fontColor(BackgroundImage.accentForegroundColor)
                 .padding({ left: 12, right: 12, top: 6, bottom: 6 })
                 .margin({ left: 6 })
                 .borderRadius(16)
                 .backgroundColor($r('app.color.list_item_count_background'))
-                .border({ width: 1, color: presetColor[BackgroundImage.themeColor].accentColor })
+                .border({ width: 1, color: BackgroundImage.accentForegroundColor })
                 .onClick(() => this.pickTime(false))
                 .enabled(!this.draftBeginDisabled)
             }
@@ -1076,21 +1076,21 @@ struct TodoPage {
 
             Text(`\udb80\udfda ${this.draftEndDate}`)
               .fontSize(14)
-              .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+              .fontColor(BackgroundImage.accentForegroundColor)
               .padding({ left: 12, right: 12, top: 6, bottom: 6 })
               .borderRadius(16)
               .backgroundColor($r('app.color.list_item_count_background'))
-              .border({ width: 1, color: presetColor[BackgroundImage.themeColor].accentColor })
+              .border({ width: 1, color: BackgroundImage.accentForegroundColor })
               .visibility(this.draftEndDisabled ? Visibility.None : Visibility.Visible)
               .onClick(() => this.pickDate(true))
             Text(this.draftEndDisabled ? $r('app.string.not_specify') : `\udb81\udc8e ${this.pad2(this.endHour)}:${this.pad2(this.endMinute)}`)
               .fontSize(14)
-              .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+              .fontColor(BackgroundImage.accentForegroundColor)
               .padding({ left: 12, right: 12, top: 6, bottom: 6 })
               .margin({ left: 6 })
               .borderRadius(16)
               .backgroundColor($r('app.color.list_item_count_background'))
-              .border({ width: 1, color: presetColor[BackgroundImage.themeColor].accentColor })
+              .border({ width: 1, color: BackgroundImage.accentForegroundColor })
               .onClick(() => this.pickTime(true))
               .enabled(!this.draftEndDisabled)
           }
@@ -1246,8 +1246,8 @@ struct TodoPage {
             .selected(this.filterType + 1)
             .value(this.filterType === -1 ? '全部类型' :
               (this.filterType === TodoType.Todo ? '待办' : '作业'))
-            .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
-            .selectedOptionFontColor(presetColor[BackgroundImage.themeColor].accentColor)
+            .fontColor(BackgroundImage.accentForegroundColor)
+            .selectedOptionFontColor(BackgroundImage.accentForegroundColor)
             .layoutWeight(1)
             .onSelect((index: number) => {
               this.filterType = index - 1;
@@ -1257,8 +1257,8 @@ struct TodoPage {
             Select(this.filterSelectOptions())
               .selected(this.filterCourse === '' ? 0 : this.filterCourseNames.indexOf(this.filterCourse) + 1)
               .value(this.filterCourse === '' ? '全部课程' : this.filterCourse)
-              .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
-              .selectedOptionFontColor(presetColor[BackgroundImage.themeColor].accentColor)
+              .fontColor(BackgroundImage.accentForegroundColor)
+              .selectedOptionFontColor(BackgroundImage.accentForegroundColor)
               .layoutWeight(1)
               .onSelect((index: number) => {
                 this.filterCourse = index === 0 ? '' : this.filterCourseNames[index - 1];
@@ -1306,7 +1306,7 @@ struct TodoPage {
       Row() {
         Button(this.selectedIndices.length === this.todoList.length ? '取消全选' : '全选',
           { buttonStyle: ButtonStyleMode.TEXTUAL })
-          .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+          .fontColor(BackgroundImage.accentForegroundColor)
           .fontSize(15)
           .onClick(() => {
             this.selectedIndices = this.selectedIndices.length === this.todoList.length ? [] :

@@ -202,7 +202,7 @@ export default struct PasswordDialog {
         if (!this.isFromSetting) {
           Button($r('app.string.no_reminding'))
             .buttonStyle(ButtonStyleMode.NORMAL)
-            .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+            .fontColor(BackgroundImage.accentForegroundColor)
             .onClick(() => {
               UnifiedPreferences.putSync(REMIND_KEY, false);
               this.getUIContext().getPromptAction().showToast({ message: $r('app.string.input_later'), duration: 2000 });
@@ -212,7 +212,7 @@ export default struct PasswordDialog {
         }
         Button($r('app.string.cancel'))
           .buttonStyle(ButtonStyleMode.TEXTUAL)
-          .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+          .fontColor(BackgroundImage.accentForegroundColor)
           .onClick(() => {
             this.controller.close();
           })
@@ -251,7 +251,7 @@ export default struct PasswordDialog {
                   title: '╮(๑•́ ₃•̀๑)╭',
                   message: $r('app.string.password_incomplete'),
                   autoCancel: true, gridCount: 4, alignment: DialogAlignment.Center, cancel: () => {},
-                  primaryButton: { value: $r('app.string.back'), action: () => {}, fontColor: presetColor[BackgroundImage.themeColor].accentColor },
+                  primaryButton: { value: $r('app.string.back'), action: () => {}, fontColor: BackgroundImage.accentForegroundColor },
                   secondaryButton: {
                     enabled: true,
                     defaultFocus: true,

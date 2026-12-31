@@ -1,7 +1,7 @@
 import { AddFormMenuItem } from "@kit.ArkUI";
 import { formBindingData } from "@kit.FormKit";
 import { BusinessError, deviceInfo } from "@kit.BasicServicesKit";
-import BackgroundImage, { presetColor } from  '../utils/BgImageManager';
+import BackgroundImage from '../utils/BgImageManager';
 
 
 @Builder
@@ -168,7 +168,7 @@ struct AddCard {
 
           Row({ space: 5 }) {
             Image($r('app.media.exam_card'))
-              .fillColor(presetColor[BackgroundImage.themeColor].accentColor)
+              .fillColor(BackgroundImage.accentForegroundColor)
               .height(30);
             Text('待办卡片')
               .fontSize(20)
@@ -197,7 +197,7 @@ struct AddCard {
 
           Row({ space: 5 }) {
             Image($r('app.media.exam_card'))
-              .fillColor(presetColor[BackgroundImage.themeColor].accentColor)
+              .fillColor(BackgroundImage.accentForegroundColor)
               .height(30);
             Text('快捷方式')
               .fontSize(20)

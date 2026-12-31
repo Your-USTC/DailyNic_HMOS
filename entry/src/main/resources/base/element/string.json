@@ -342,19 +342,23 @@
     },
     {
       "name": "pick_theme_colors",
-      "value": "选择三种主题色"
+      "value": "选择主题色"
     },
     {
       "name": "theme_slot_accent",
-      "value": "适中色"
+      "value": "强调色"
+    },
+    {
+      "name": "theme_slot_dark_accent_text",
+      "value": "深色强调字"
     },
     {
       "name": "theme_slot_light_bg",
-      "value": "浅色标题背景"
+      "value": "浅色背景"
     },
     {
       "name": "theme_slot_dark_bg",
-      "value": "深色标题背景"
+      "value": "深色背景"
     },
     {
       "name": "pick_theme_colors_apply",
@@ -363,6 +367,14 @@
     {
       "name": "ok_and_apply",
       "value": "应用更改"
+    },
+    {
+      "name": "theme_icons",
+      "value": "主题图标"
+    },
+    {
+      "name": "theme_icons_hint",
+      "value": "已适配的功能图标跟随主题色，其余保留原彩"
     },
     {
       "name": "title_bar_appearance",
@@ -1094,7 +1106,7 @@
     },
     {
       "name": "credits",
-      "value": "启动图片来源：PID 101123644\nQ版角色创意/绘制：祝一铭 & Gemini\n\n本项目起源于“计算机程序设计”大作业"
+      "value": "启动图片来源：PID 101123644\nQ版角色：祝一铭 & Gemini & GPT\n\n本项目起源于“计算机程序设计”大作业"
     },
     {
       "name": "beian_info",

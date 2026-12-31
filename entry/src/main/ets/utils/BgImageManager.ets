@@ -11,26 +11,31 @@ export interface iPresetColor {
   lightBgColor: string;
   darkBgColor: string;
   accentColor: string;
+  darkAccentTextColor: string;
   name: string;
 }
 
-// [浅色标题背景，深色标题背景，通用按钮和进度条背景]
+export function resolveAccentForegroundColor(colors: iPresetColor, dark: boolean): string {
+  return dark ? colors.darkAccentTextColor : colors.accentColor;
+}
+
+// 下标对应已保存的 ThemeColor。按钮底色兼容白字，深色模式的强调文字单独提亮。
 export const presetColor: iPresetColor[] = [
-  { lightBgColor: '#BEDCF0', darkBgColor: '#102542', accentColor: '#4A90E2', name: '冰山蓝调'},
-  { lightBgColor: '#D7CDF0', darkBgColor: '#2A3166', accentColor: '#6B5B9A', name: '深海回音'},
-  { lightBgColor: '#E6E6FA', darkBgColor: '#4B0082', accentColor: '#9B6BB6', name: '薰衣草田'},
-  { lightBgColor: '#ECEFF1', darkBgColor: '#263238', accentColor: '#5F7A8A', name: '冷石流云'},
-  { lightBgColor: '#F8F9FA', darkBgColor: '#202124', accentColor: '#5F6368', name: '纸墨绘世'},
-  { lightBgColor: '#F5D7D7', darkBgColor: '#A11616', accentColor: '#D81B60', name: '桃启绯英'},
-  { lightBgColor: '#FFF0F6', darkBgColor: '#831843', accentColor: '#EC407A', name: '樱吹甜心'},
-  { lightBgColor: '#FFD1D1', darkBgColor: '#822727', accentColor: '#B84D4D', name: '雪映残梅'},
-  { lightBgColor: '#FFF4E0', darkBgColor: '#8B4513', accentColor: '#C37B4A', name: '古卷檀香'},
-  { lightBgColor: '#FFDAB9', darkBgColor: '#B94E2E', accentColor: '#E07A4F', name: '落日熔金'},
-  { lightBgColor: '#FFF9C4', darkBgColor: '#F57F17', accentColor: '#F9A825', name: '流光掠影'},
-  { lightBgColor: '#FAFAD2', darkBgColor: '#7A5B00', accentColor: '#B8860B', name: '雨润杏帘'},
-  { lightBgColor: '#BEF0C8', darkBgColor: '#556B2F', accentColor: '#7C9C5E', name: '森屿青柠'},
-  { lightBgColor: '#F0FFF0', darkBgColor: '#1B5E20', accentColor: '#4C8B4C', name: '竹林月夜'},
-  { lightBgColor: '#E0F7FA', darkBgColor: '#006064', accentColor: '#2C8B9A', name: '青琉碧落'}
+  { lightBgColor: '#DFEDFF', darkBgColor: '#142438', accentColor: '#1D69BC', darkAccentTextColor: '#96C5FF', name: '晴川云蓝' },
+  { lightBgColor: '#E7EAFF', darkBgColor: '#1F2138', accentColor: '#5C5DC5', darkAccentTextColor: '#B4BCFE', name: '暮色星河' },
+  { lightBgColor: '#F2E6FF', darkBgColor: '#291E34', accentColor: '#8650B3', darkAccentTextColor: '#D6ADFE', name: '藤花微雨' },
+  { lightBgColor: '#DFECF2', darkBgColor: '#19252D', accentColor: '#486D80', darkAccentTextColor: '#A3C8DD', name: '远山云雾' },
+  { lightBgColor: '#EAECEF', darkBgColor: '#222425', accentColor: '#65696F', darkAccentTextColor: '#BEC2C8', name: '水墨留白' },
+  { lightBgColor: '#FFE4E6', darkBgColor: '#351A1E', accentColor: '#BF2F52', darkAccentTextColor: '#FFA4AF', name: '海棠初绽' },
+  { lightBgColor: '#FFE2F1', darkBgColor: '#321B28', accentColor: '#AC3D83', darkAccentTextColor: '#FD9ED5', name: '蔷薇晚风' },
+  { lightBgColor: '#FFE5DF', darkBgColor: '#361B16', accentColor: '#B8402C', darkAccentTextColor: '#FEA896', name: '丹枫照水' },
+  { lightBgColor: '#F3EAE3', darkBgColor: '#29211E', accentColor: '#815F4E', darkAccentTextColor: '#DDBAA6', name: '檀木浅茶' },
+  { lightBgColor: '#FFE9D3', darkBgColor: '#341D10', accentColor: '#AB4E08', darkAccentTextColor: '#FEAB7E', name: '橘映晚霞' },
+  { lightBgColor: '#FCE9C6', darkBgColor: '#2D220C', accentColor: '#856319', darkAccentTextColor: '#E2BC72', name: '桂花流金' },
+  { lightBgColor: '#EBEFCE', darkBgColor: '#242512', accentColor: '#686D26', darkAccentTextColor: '#C1C885', name: '麦田新绿' },
+  { lightBgColor: '#D8F5D6', darkBgColor: '#182817', accentColor: '#3E753B', darkAccentTextColor: '#99D395', name: '竹影摇风' },
+  { lightBgColor: '#CEF6E6', darkBgColor: '#102921', accentColor: '#26765D', darkAccentTextColor: '#80D6B7', name: '松间清泉' },
+  { lightBgColor: '#CDF5F5', darkBgColor: '#0F2829', accentColor: '#257476', darkAccentTextColor: '#7CD3D5', name: '青瓷听雨' }
 ];
 
 // 深色模式下背景图的目标平均亮度（0-255）与自动调节系数下限
@@ -151,10 +156,18 @@ export function rgbIntToHex(rgb: number): string {
   return rgbToHex((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
 }
 
-// 自定义主题三个角色的槽位下标：适中色、浅色标题背景、深色标题背景
+// 自定义主题的取色槽位
 export const SLOT_ACCENT: number = 0;
 export const SLOT_LIGHT_BG: number = 1;
 export const SLOT_DARK_BG: number = 2;
+export const SLOT_DARK_ACCENT_TEXT: number = 3;
+
+// 保留主色的色相，提亮并略降饱和度，供深色模式的强调文字使用。
+export function deriveDarkAccentTextColor(accent: string): string {
+  const rgb: number[] = hexToRgb(accent);
+  const hsl: number[] = rgbToHsl(rgb[0], rgb[1], rgb[2]);
+  return hslToHex(hsl[0], hsl[1] * 0.85, Math.max(0.78, hsl[2]));
+}
 
 /**
  * 由主色派生浅色标题背景：提高明度、略降饱和度
@@ -173,16 +186,18 @@ function deriveDarkBgColor(r: number, g: number, b: number): string {
 }
 
 /**
- * 由提取到的配色方案算出自定义主题的三个角色色（纯函数，不改动已应用的 customPreset）：
+ * 由提取到的配色方案生成四种主题色，不改动已应用的 customPreset。
  * 适中色取 vibrant（缺失时取主色）；
  * 浅色/深色标题背景取 lightVibrant/darkVibrant，缺失时由适中色按HSL派生
  * @param palette 提取到的配色方案
  */
 export function paletteToPresetColors(palette: ThemePalette): iPresetColor {
   const accent: PaletteSwatch = palette.vibrant ?? palette.dominant;
+  const accentColor: string = rgbIntToHex(accent.rgb);
   return {
     name: customPreset.name,
-    accentColor: rgbIntToHex(accent.rgb),
+    accentColor: accentColor,
+    darkAccentTextColor: deriveDarkAccentTextColor(accentColor),
     lightBgColor: palette.lightVibrant !== undefined
       ? rgbIntToHex(palette.lightVibrant.rgb)
       : deriveLightBgColor((accent.rgb >> 16) & 0xFF, (accent.rgb >> 8) & 0xFF, accent.rgb & 0xFF),
@@ -194,7 +209,8 @@ export function paletteToPresetColors(palette: ThemePalette): iPresetColor {
 
 // 自定义取色主题的缺省值：从未提取过主色时色环与各处主题色展示该缺省配色
 const CUSTOM_PRESET_DEFAULT: iPresetColor = {
-  lightBgColor: '#F0F4F8', darkBgColor: '#1C2833', accentColor: '#78909C', name: '图色天成'// 自定义色/随心取色/画境随心
+  lightBgColor: '#F0F4F8', darkBgColor: '#1C2833', accentColor: '#78909C',
+  darkAccentTextColor: deriveDarkAccentTextColor('#78909C'), name: '图色天成'
 };
 
 /**
@@ -205,6 +221,7 @@ class CustomPresetColor implements iPresetColor {
   @Trace lightBgColor: string = CUSTOM_PRESET_DEFAULT.lightBgColor;
   @Trace darkBgColor: string = CUSTOM_PRESET_DEFAULT.darkBgColor;
   @Trace accentColor: string = CUSTOM_PRESET_DEFAULT.accentColor;
+  @Trace darkAccentTextColor: string = CUSTOM_PRESET_DEFAULT.darkAccentTextColor;
   @Trace name: string = CUSTOM_PRESET_DEFAULT.name;
 }
 
@@ -224,6 +241,7 @@ class BackgroundImage {
   @Trace opacityLevel: number = 1;
   @Trace backgroundBlur: boolean = true; // 选择背景模糊
   @Trace themeColor: number = 0;
+  @Trace themeIcons: boolean = false;
   @Trace autoDecBright: boolean = true; // 深色模式自动降低背景亮度
   @Trace brightness: number = 1;
   @Trace effectiveBrightness: number = 1; // 实际显示亮度，深色模式自动调节后可能小于手动亮度
@@ -241,6 +259,11 @@ class BackgroundImage {
     return this.darkMode ? presetColor[index].darkBgColor : presetColor[index].lightBgColor;
   }
 
+  get accentForegroundColor(): string {
+    const index: number = Math.min(presetColor.length - 1, Math.max(0, Math.trunc(this.themeColor)));
+    return resolveAccentForegroundColor(presetColor[index], this.darkMode);
+  }
+
   @Trace avatar: ResourceStr = $r('app.media.avatar_placeholder');
   avatarPath: string = '';
   /**
@@ -253,6 +276,7 @@ class BackgroundImage {
     this.imgPath = UnifiedPreferences.getSync('ImagePath', '');
     this.backgroundBlur = UnifiedPreferences.getBoolSync('BackgroundBlur', true);
     this.themeColor = UnifiedPreferences.getNumberSync('ThemeColor', 0);
+    this.themeIcons = UnifiedPreferences.getBoolSync('ThemeIcons', false);
     this.restoreCustomPreset();
     this.autoDecBright = UnifiedPreferences.getBoolSync('AutoDecBright', true);
     this.avgBrightness = UnifiedPreferences.getNumberSync('ImageAvgBrightness', -1);
@@ -513,11 +537,12 @@ class BackgroundImage {
   }
 
   /**
-   * 确认应用自定义取色：把三色写入 customPreset（@Trace），全应用读取自定义项的UI随之刷新
+   * 确认应用自定义取色，写入 customPreset 后刷新界面
    * @param colors 确认后的配色
    */
   applyCustomPreset(colors: iPresetColor) {
     customPreset.accentColor = colors.accentColor;
+    customPreset.darkAccentTextColor = colors.darkAccentTextColor;
     customPreset.lightBgColor = colors.lightBgColor;
     customPreset.darkBgColor = colors.darkBgColor;
   }
@@ -529,9 +554,7 @@ class BackgroundImage {
   restoreCustomPreset() {
     const accent: string = UnifiedPreferences.getSync('CustomThemeAccent', '');
     if (accent === '') {
-      customPreset.lightBgColor = CUSTOM_PRESET_DEFAULT.lightBgColor;
-      customPreset.darkBgColor = CUSTOM_PRESET_DEFAULT.darkBgColor;
-      customPreset.accentColor = CUSTOM_PRESET_DEFAULT.accentColor;
+      this.applyCustomPreset(CUSTOM_PRESET_DEFAULT);
       return;
     }
     // 旧版本只持久化主色，深浅背景按HSL派生；新版本直接恢复提取时的配色
@@ -539,6 +562,8 @@ class BackgroundImage {
     const lightBg: string = UnifiedPreferences.getSync('CustomThemeLightBg', '');
     const darkBg: string = UnifiedPreferences.getSync('CustomThemeDarkBg', '');
     customPreset.accentColor = accent;
+    customPreset.darkAccentTextColor = UnifiedPreferences.getSync('CustomThemeDarkAccentText', '') ||
+      deriveDarkAccentTextColor(accent);
     customPreset.lightBgColor = lightBg !== '' ? lightBg : deriveLightBgColor(rgb[0], rgb[1], rgb[2]);
     customPreset.darkBgColor = darkBg !== '' ? darkBg : deriveDarkBgColor(rgb[0], rgb[1], rgb[2]);
   }

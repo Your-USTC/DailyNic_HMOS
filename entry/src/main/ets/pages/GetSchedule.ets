@@ -414,7 +414,7 @@ struct Webview {
       Row() {
         Button($r('app.string.append'))
           .buttonStyle(ButtonStyleMode.NORMAL)
-          .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+          .fontColor(BackgroundImage.accentForegroundColor)
           .width('25%')
           .onClick(() => {
             const courses = this.currentImportCourses();
@@ -427,7 +427,7 @@ struct Webview {
 
         Button($r('app.string.cover'))
           .buttonStyle(ButtonStyleMode.TEXTUAL)
-          .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+          .fontColor(BackgroundImage.accentForegroundColor)
           .width('25%')
           .onClick(() => {
             const courses = this.currentImportCourses();

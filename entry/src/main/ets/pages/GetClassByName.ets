@@ -1,7 +1,7 @@
 import { rcp } from '@kit.RemoteCommunicationKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { fileIo } from '@kit.CoreFileKit';
-import BackgroundImage, { presetColor } from '../utils/BgImageManager';
+import BackgroundImage from '../utils/BgImageManager';
 import { courseFromJW, debounceSearchCourses, searchCourses, searchOption } from '../utils/Classes/RawDataModifier';
 import ScheduleManager from '../utils/Classes/ScheduleManager';
 import { classAttribute } from '../constants/ScheduleSources';
@@ -174,7 +174,7 @@ struct GetClassByName {
                       Text() {
                         Span('教师  ')
                           .fontWeight(FontWeight.Bold)
-                          .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+                          .fontColor(BackgroundImage.accentForegroundColor)
                         Span(item.item.teacherAssignmentList?.map(item => item.cn).join('，') || '无数据')
                       }
                       .wordBreak(WordBreak.BREAK_ALL)
@@ -182,7 +182,7 @@ struct GetClassByName {
                       Text() {
                         Span('时间  ')
                           .fontWeight(FontWeight.Bold)
-                          .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+                          .fontColor(BackgroundImage.accentForegroundColor)
                         Span(item.item.dateTimePlacePersonText.cn || '无数据')
                       }
                       .wordBreak(WordBreak.BREAK_ALL)

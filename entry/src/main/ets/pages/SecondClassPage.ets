@@ -2,7 +2,7 @@ import { SecondClassActivity, SecondClassModule, SecondClassSnapshot } from '../
 import * as SecondClassStorage from '../utils/SecondClassStorage';
 import * as SecondClassReminder from '../utils/SecondClassReminder';
 import { SecondClassRuleGroup, SECOND_CLASS_REMIND_UPDATED_EVENT } from '../utils/SecondClassReminder';
-import BackgroundImage, { presetColor } from '../utils/BgImageManager';
+import BackgroundImage from '../utils/BgImageManager';
 import { FULL_TIME_FORMAT, hostContext } from '../constants/BasicConstants';
 import UnifiedPreferences, { SECOND_CLASS_REMIND_KEY } from '../utils/UnifyPreference';
 import { AUTO_SYNC_UPDATED_EVENT } from '../utils/sync/AutoSyncManager';
@@ -161,11 +161,6 @@ struct SecondClassPage {
     return rows;
   }
 
-  private accentColor(): string {
-    const index: number = Math.min(presetColor.length - 1, Math.max(0, Math.trunc(BackgroundImage.themeColor)));
-    return presetColor[index].accentColor;
-  }
-
   private pad(value: number): string {
     return value.toString().padStart(2, '0');
   }
@@ -231,10 +226,10 @@ struct SecondClassPage {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(this.statusLabel(activity))
           .fontSize(11)
-          .fontColor(this.accentColor())
+          .fontColor(BackgroundImage.accentForegroundColor)
           .padding({ left: 8, right: 8, top: 2, bottom: 2 })
           .borderRadius(10)
-          .border({ width: 1, color: this.accentColor() })
+          .border({ width: 1, color: BackgroundImage.accentForegroundColor })
       }
       .width('100%')
       .alignItems(VerticalAlign.Top)
@@ -281,7 +276,7 @@ struct SecondClassPage {
         Text(this.snapshot.totalEarned.toString())
           .fontSize(28)
           .fontWeight(FontWeight.Bold)
-          .fontColor(this.accentColor())
+          .fontColor(BackgroundImage.accentForegroundColor)
       }
       .width('100%')
 
@@ -316,7 +311,7 @@ struct SecondClassPage {
         Text(row.ruleName)
           .fontSize(14)
           .fontWeight(FontWeight.Bold)
-          .fontColor(this.accentColor())
+          .fontColor(BackgroundImage.accentForegroundColor)
         Text(`${row.count} 项`)
           .fontSize(12)
           .fontColor($r('app.color.transparent_text'))
@@ -341,7 +336,7 @@ struct SecondClassPage {
       if (toggle) {
         Text(this.showAllOpen ? '只看筛选' : '查看全部')
           .fontSize(13)
-          .fontColor(this.accentColor())
+          .fontColor(BackgroundImage.accentForegroundColor)
           .margin({ left: 10 })
           .onClick(() => {
             this.showAllOpen = !this.showAllOpen;

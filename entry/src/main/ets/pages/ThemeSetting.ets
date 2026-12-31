@@ -7,8 +7,8 @@ import UnifiedPreferences from '../utils/UnifyPreference';
 import BackgroundImage, {
   computeAutoBrightFactor,
   customPreset, customPresetIndex, iPresetColor, paletteToPresetColors, presetColor,
-  resolveDarkMode, rgbIntToHex,
-  SLOT_ACCENT, SLOT_DARK_BG, SLOT_LIGHT_BG } from '../utils/BgImageManager';
+  resolveAccentForegroundColor, resolveDarkMode, rgbIntToHex,
+  deriveDarkAccentTextColor, SLOT_ACCENT, SLOT_DARK_BG, SLOT_LIGHT_BG, SLOT_DARK_ACCENT_TEXT } from '../utils/BgImageManager';
 import { PaletteSwatch, ThemePalette } from '../utils/ThemeColorExtractor';
 
 @Builder
@@ -65,7 +65,7 @@ const diameter: number = 35;
 const distance: number = 100;
 const halfSize: number = (diameter >> 1) + distance + 10;
 const colorNum: number = presetColor.length;
-const THEME_SLOTS: number[] = [SLOT_ACCENT, SLOT_LIGHT_BG, SLOT_DARK_BG];
+const THEME_SLOTS: number[] = [SLOT_ACCENT, SLOT_LIGHT_BG, SLOT_DARK_BG, SLOT_DARK_ACCENT_TEXT];
 
 function posToIndex(x: number, y: number): number {
   let angle = Math.atan2(x - halfSize, halfSize - y);
@@ -105,9 +105,11 @@ struct ThemeSetting {
   @State adaptSplit: number = UnifiedPreferences.getNumberSync('AdaptSplit', NavigationMode.Auto);
 
   @State selectedColor: number = BackgroundImage.themeColor;
+  @State themeIcons: boolean = BackgroundImage.themeIcons;
   @State extractingColor: boolean = false; // 正在从背景图提取主题色（防重入并展示加载态）
   @State paletteCandidates: PaletteSwatch[] = []; // 最近一次提取到的候选色簇，按像素占比降序
   @State activeSlot: number = SLOT_ACCENT; // 浮层中当前待填色的角色槽
+  private darkTextPicked: boolean = false;
   @State showPaletteSheet: boolean = false; // 候选色浮层开关
   @State draftCustom: iPresetColor | undefined = undefined; // 未应用的取色结果草稿，仅本页预览，不写入全局 customPreset
   readonly singleRotate: number = 360 / colorNum;
@@ -412,7 +414,7 @@ struct ThemeSetting {
                 })
                   .width(diameter)
                   .color(this.previewPreset(singleColor, index).lightBgColor)
-                  .backgroundColor(this.previewPreset(singleColor, index).darkBgColor)
+                  .backgroundColor(this.previewPreset(singleColor, index).accentColor)
                   .offset({
                     x: distance * Math.sin(360 * index / colorNum * (Math.PI / 180)),
                     y: -distance * Math.cos(360 * index / colorNum * (Math.PI / 180))
@@ -454,6 +456,26 @@ struct ThemeSetting {
           .backgroundBlurStyle(BackgroundImage.blurLevel)
           .borderRadius(BackgroundImage.blurLevel === undefined ? undefined : 23)
           .clip(true)
+
+          Row({ space: 12 }) {
+            Column({ space: 4 }) {
+              Text($r('app.string.theme_icons'))
+                .fontSize(20)
+                .fontWeight(FontWeight.Bold)
+              Text($r('app.string.theme_icons_hint'))
+                .fontSize(13)
+                .fontColor($r('app.color.transparent_text'))
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            Toggle({ isOn: $$this.themeIcons, type: ToggleType.Switch })
+              .selectedColor(this.previewPreset(presetColor[this.selectedColor], this.selectedColor).accentColor)
+              .accessibilityText($r('app.string.theme_icons'))
+          }
+          .width('100%')
+          .padding(16)
+          .backgroundBlurStyle(BackgroundImage.blurLevel)
+          .borderRadius(23)
 
           Column() {
             Row({ space: 5 }) {
@@ -651,7 +673,7 @@ struct ThemeSetting {
   }
 
   /**
-   * 候选色浮层：上排三个角色槽（当前选中槽高亮），下方为按像素占比降序的候选色簇，
+   * 候选色浮层：上排四个角色槽（当前选中槽高亮），下方为按像素占比降序的候选色簇，
    * 点击候选色即写入当前槽并即时刷新预览
    */
   @Builder
@@ -685,7 +707,7 @@ struct ThemeSetting {
       .width('100%')
       .margin({ bottom: 5 })
 
-      Row({ space: 10 }) {
+      Row({ space: 6 }) {
         ForEach(THEME_SLOTS, (slot: number) => {
           Column() {
             Column()
@@ -695,13 +717,17 @@ struct ThemeSetting {
               .backgroundColor(this.slotColor(slot))
             Text(this.slotLabel(slot))
               .fontSize(13)
+              .maxLines(1)
+              .minFontSize(10)
+              .maxFontSize(13)
               .margin({ top: 4 })
           }
           .layoutWeight(1)
           .padding(6)
           .borderRadius(16)
           .borderWidth(2)
-          .borderColor(this.activeSlot === slot ? this.customColors().accentColor : Color.Transparent)
+          .borderColor(this.activeSlot === slot ?
+            resolveAccentForegroundColor(this.customColors(), BackgroundImage.darkMode) : Color.Transparent)
           .onClick(() => {
             this.activeSlot = slot;
           })
@@ -735,20 +761,20 @@ struct ThemeSetting {
         Slider({ value: 1, min: 0, max: 2, step: 1, style: SliderStyle.InSet })
           .layoutWeight(1)
           .hitTestBehavior(HitTestMode.None)
-          .selectedColor(this.slotColor(0))
+          .selectedColor(this.slotColor(SLOT_ACCENT))
       }
       .width('100%')
 
       Row() {
         Text($r('app.string.theme_slot_light_bg'))
           .fontColor('#000')
-          .backgroundColor(this.slotColor(1))
+          .backgroundColor(this.slotColor(SLOT_LIGHT_BG))
           .width('50%')
           .textAlign(TextAlign.Center)
           .padding(10)
         Text($r('app.string.theme_slot_dark_bg'))
-          .fontColor('#fff')
-          .backgroundColor(this.slotColor(2))
+          .fontColor(this.slotColor(SLOT_DARK_ACCENT_TEXT))
+          .backgroundColor(this.slotColor(SLOT_DARK_BG))
           .width('50%')
           .textAlign(TextAlign.Center)
           .padding(10)
@@ -769,6 +795,8 @@ struct ThemeSetting {
       return colors.lightBgColor;
     if (slot === SLOT_DARK_BG)
       return colors.darkBgColor;
+    if (slot === SLOT_DARK_ACCENT_TEXT)
+      return colors.darkAccentTextColor;
     return colors.accentColor;
   }
 
@@ -788,12 +816,18 @@ struct ThemeSetting {
     const next: iPresetColor = {
       name: base.name,
       accentColor: base.accentColor,
+      darkAccentTextColor: base.darkAccentTextColor,
       lightBgColor: base.lightBgColor,
       darkBgColor: base.darkBgColor
     };
-    if (slot === SLOT_ACCENT)
+    if (slot === SLOT_ACCENT) {
       next.accentColor = hex;
-    else if (slot === SLOT_LIGHT_BG)
+      if (!this.darkTextPicked)
+        next.darkAccentTextColor = deriveDarkAccentTextColor(hex);
+    } else if (slot === SLOT_DARK_ACCENT_TEXT) {
+      next.darkAccentTextColor = hex;
+      this.darkTextPicked = true;
+    } else if (slot === SLOT_LIGHT_BG)
       next.lightBgColor = hex;
     else
       next.darkBgColor = hex;
@@ -805,6 +839,8 @@ struct ThemeSetting {
       return $r('app.string.theme_slot_light_bg');
     if (slot === SLOT_DARK_BG)
       return $r('app.string.theme_slot_dark_bg');
+    if (slot === SLOT_DARK_ACCENT_TEXT)
+      return $r('app.string.theme_slot_dark_accent_text');
     return $r('app.string.theme_slot_accent');
   }
 
@@ -834,7 +870,7 @@ struct ThemeSetting {
 
   /**
    * 从背景图提取配色方案并写入本页草稿（AndroidX Palette 思路）：
-   * 先按 vibrant/lightVibrant/darkVibrant 自动填满三个角色，再弹出候选色浮层供用户逐槽改选。
+   * 自动生成四种主题色，再弹出候选色浮层供用户逐槽改选。
    * 优先使用新选择但未确认的图片，否则使用当前已生效的背景图；
    * 草稿仅供本页预览，全应用生效与持久化仍需点击右上角"应用更改"
    */
@@ -850,6 +886,7 @@ struct ThemeSetting {
     try {
       const palette: ThemePalette = await BackgroundImage.extractThemePalette(sourcePath);
       this.draftCustom = paletteToPresetColors(palette);
+      this.darkTextPicked = false;
       this.paletteCandidates = palette.swatches.slice()
         .sort((a: PaletteSwatch, b: PaletteSwatch) => b.population - a.population);
       this.activeSlot = SLOT_ACCENT;
@@ -911,15 +948,18 @@ struct ThemeSetting {
     BackgroundImage.showImage = this.isShown;
     BackgroundImage.backgroundBlur = this.showBlurSlider;
     BackgroundImage.themeColor = this.selectedColor;
+    BackgroundImage.themeIcons = this.themeIcons;
     BackgroundImage.autoDecBright = this.autoDecBright;
     UnifiedPreferences.putSync('ShowImage', this.isShown, false);
     UnifiedPreferences.putSync('BackgroundBlur', this.showBlurSlider, false);
     UnifiedPreferences.putSync('BlurLevel', this.blurNum, false);
     UnifiedPreferences.putSync('OpacityLevel', this.opacityNum, false);
     UnifiedPreferences.putSync('ThemeColor', this.selectedColor, false);
+    UnifiedPreferences.putSync('ThemeIcons', this.themeIcons, false);
     // 选中自定义取色主题时持久化整套配色，供应用重启后恢复自定义项
     if (this.selectedColor === customPresetIndex) {
       UnifiedPreferences.putSync('CustomThemeAccent', customPreset.accentColor, false);
+      UnifiedPreferences.putSync('CustomThemeDarkAccentText', customPreset.darkAccentTextColor, false);
       UnifiedPreferences.putSync('CustomThemeLightBg', customPreset.lightBgColor, false);
       UnifiedPreferences.putSync('CustomThemeDarkBg', customPreset.darkBgColor, false);
     }

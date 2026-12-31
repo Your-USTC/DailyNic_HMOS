@@ -35,7 +35,7 @@ export default struct RenameDialog {
       Row() {
         Button($r('app.string.cancel'))
           .buttonStyle(ButtonStyleMode.TEXTUAL)
-          .fontColor(presetColor[BackgroundImage.themeColor].accentColor)
+          .fontColor(BackgroundImage.accentForegroundColor)
           .width('50%')
           .onClick(() => this.controller.close())
 

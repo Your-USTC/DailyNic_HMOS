@@ -33,7 +33,7 @@ export default struct MessageDialog {
             this.onCancel();
             this.controller.close();
           })
-          .fontColor(this.cancelColor || presetColor[BackgroundImage.themeColor].accentColor)
+          .fontColor(this.cancelColor || BackgroundImage.accentForegroundColor)
 
         Button($r('app.string.ok'))
           .buttonStyle(ButtonStyleMode.EMPHASIZED)

@@ -1161,11 +1161,11 @@ struct ReservePage {
             ForEach(this.roomFreeBlocks(room), (block: ReserveBlock) => {
               Text(block.label)
                 .fontSize(12)
-                .fontColor(this.accentColor())
+                .fontColor(BackgroundImage.accentForegroundColor)
                 .padding({ left: 8, right: 8, top: 3, bottom: 3 })
                 .margin({ right: 6, top: 4 })
                 .borderRadius(10)
-                .border({ width: 1, color: this.accentColor() })
+                .border({ width: 1, color: BackgroundImage.accentForegroundColor })
                 .backgroundColor($r('app.color.list_item_count_background'))
             }, (block: ReserveBlock) => block.label)
           }
@@ -1194,7 +1194,7 @@ struct ReservePage {
             LoadingProgress()
               .width(18)
               .height(18)
-              .color(this.accentColor())
+              .color(BackgroundImage.accentForegroundColor)
           }
         }
         .width('100%')
@@ -1233,7 +1233,7 @@ struct ReservePage {
             LoadingProgress()
               .width(40)
               .height(40)
-              .color(this.accentColor())
+              .color(BackgroundImage.accentForegroundColor)
           }
           .width('100%')
           .height('100%')
@@ -1303,10 +1303,10 @@ struct ReservePage {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
           Text(this.roleLabel(row))
             .fontSize(11)
-            .fontColor(this.accentColor())
+            .fontColor(BackgroundImage.accentForegroundColor)
             .padding({ left: 8, right: 8, top: 2, bottom: 2 })
             .borderRadius(10)
-            .border({ width: 1, color: this.accentColor() })
+            .border({ width: 1, color: BackgroundImage.accentForegroundColor })
         }
         .width('100%')
         .alignItems(VerticalAlign.Top)
@@ -1433,7 +1433,7 @@ struct ReservePage {
           LoadingProgress()
             .width(40)
             .height(40)
-            .color(this.accentColor())
+            .color(BackgroundImage.accentForegroundColor)
         }
         .width('100%')
         .layoutWeight(1)
@@ -1529,7 +1529,7 @@ struct ReservePage {
             LoadingProgress()
               .width(40)
               .height(40)
-              .color(this.accentColor())
+              .color(BackgroundImage.accentForegroundColor)
           }
           .width('100%')
           .height('100%')
@@ -1617,7 +1617,7 @@ struct ReservePage {
             ForEach(this.bookingBlocks, (block: ReserveBlock, index: number) => {
               Text(block.label)
                 .fontSize(13)
-                .fontColor(this.blockIndex === index ? Color.White : this.accentColor())
+                .fontColor(this.blockIndex === index ? Color.White : BackgroundImage.accentForegroundColor)
                 .padding({ left: 10, right: 10, top: 4, bottom: 4 })
                 .margin({ right: 8, top: 4 })
                 .borderRadius(12)
@@ -1724,12 +1724,12 @@ struct ReservePage {
             Row({ space: 4 }) {
               Text(this.meName === '' ? '我' : `我 ${this.meName}`)
                 .fontSize(12)
-                .fontColor(this.accentColor())
+                .fontColor(BackgroundImage.accentForegroundColor)
             }
             .padding({ left: 8, right: 8, top: 3, bottom: 3 })
             .margin({ right: 6, top: 4 })
             .borderRadius(10)
-            .border({ width: 1, color: this.accentColor() })
+            .border({ width: 1, color: BackgroundImage.accentForegroundColor })
 
             ForEach(this.memberChips, (member: IcMember) => {
               Row({ space: 6 }) {

@@ -317,7 +317,7 @@ struct ChatUstcLogin {
           LoadingProgress()
             .width(24)
             .height(24)
-            .color(chatAccent())
+            .color(BackgroundImage.accentForegroundColor)
           Text('正在读取 Key 并获取模型…')
             .fontSize(14)
         }
