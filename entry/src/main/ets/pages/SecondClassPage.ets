@@ -9,6 +9,15 @@ import { AUTO_SYNC_UPDATED_EVENT } from '../utils/sync/AutoSyncManager';
 import { LengthMetrics } from '@kit.ArkUI';
 import { SimpleLink } from '../constants/Links';
 
+@Extend(ListItemGroup)
+function activityGroupStyle() {
+  .divider({ strokeWidth: 0.6, color: $r('sys.color.comp_divider'), startMargin: 12, endMargin: 12 })
+  .borderRadius(20)
+  .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
+  .backgroundBlurStyle(BackgroundImage.blurLevel)
+  .clip(true)
+}
+
 const YOUNG_URL = 'https://id.ustc.edu.cn/cas/login?service=https:%2F%2Fyoung.ustc.edu.cn%2Flogin%2Fustc-h5-product%2Fpages%2Flogtransit%2Flogtransit';
 /** 报名截止进入 24 小时内才标红 */
 const DEADLINE_URGENT_MS = 24 * 60 * 60 * 1000;
@@ -254,9 +263,6 @@ struct SecondClassPage {
     .width('100%')
     .padding(12)
     .alignItems(HorizontalAlign.Start)
-    .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
-    .backgroundBlurStyle(BackgroundImage.blurLevel)
-    .borderRadius(20)
     .onClick(() => {
       this.pathStack.pushPath({
         name: 'SecondClassWeb',
@@ -317,13 +323,13 @@ struct SecondClassPage {
           .fontColor($r('app.color.transparent_text'))
       }
       .width('100%')
-      .padding({ left: 8, right: 8, top: 6, bottom: 2 })
+      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
     }
   }
 
   /** 分组吸顶标题：需要自带底色/磨砂，否则吸顶时下方滚动内容会从文字间透出 */
   @Builder
-  sectionHeader(title: string, countText: string, toggle: boolean) {
+  sectionHeader(title: string, countText: string, toggle: boolean, hasItems: boolean) {
     Row() {
       Text(title)
         .fontSize(15)
@@ -347,8 +353,8 @@ struct SecondClassPage {
     .width('100%')
     .alignItems(VerticalAlign.Center)
     .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-    .margin({ bottom: 12 })
-    .borderRadius(20)
+    .borderWidth({ bottom: hasItems ? 0.6 : 0 })
+    .borderColor($r('sys.color.comp_divider'))
     .backgroundColor(BackgroundImage.blurLevel === undefined ? $r('app.color.grid_background') : Color.Transparent)
     .backgroundBlurStyle(BackgroundImage.blurLevel)
   }
@@ -377,8 +383,7 @@ struct SecondClassPage {
         List({ space: 12 }) {
           ListItemGroup({
             header: this.sectionHeader('已报名活动',
-              this.applied.length > 0 ? `共 ${this.applied.length} 项` : '暂无未结束的已报名活动', false),
-            space: 12
+              this.applied.length > 0 ? `共 ${this.applied.length} 项` : '暂无未结束的已报名活动', false, this.applied.length > 0)
           }) {
             ForEach(this.applied, (activity: SecondClassActivity) => {
               ListItem() {
@@ -386,12 +391,12 @@ struct SecondClassPage {
               }
             }, (activity: SecondClassActivity) => activity.id)
           }
+          .activityGroupStyle()
 
           // 两种视图共用同一数据源：筛选为规则分组行，全部为纯活动行
           ListItemGroup({
             header: this.sectionHeader(this.showAllOpen ? '全部可报名项目' : '符合筛选的未报名项目',
-              `共 ${this.visibleOpen().length} 项`, this.ruleCount > 0),
-            space: 12
+              `共 ${this.visibleOpen().length} 项`, this.ruleCount > 0, this.visibleOpen().length > 0)
           }) {
             LazyForEach(this.openSource, (row: GroupRow) => {
               ListItem() {
@@ -399,6 +404,7 @@ struct SecondClassPage {
               }
             }, (row: GroupRow) => row.key)
           }
+          .activityGroupStyle()
 
           if (this.visibleOpen().length === 0) {
             ListItem() {

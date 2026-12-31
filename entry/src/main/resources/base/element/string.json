@@ -369,12 +369,12 @@
       "value": "应用更改"
     },
     {
-      "name": "theme_icons",
-      "value": "主题图标"
+      "name": "miscellaneous",
+      "value": "杂项"
     },
     {
-      "name": "theme_icons_hint",
-      "value": "已适配的功能图标跟随主题色，其余保留原彩"
+      "name": "theme_icons",
+      "value": "「功能」页图标跟随主题色"
     },
     {
       "name": "title_bar_appearance",

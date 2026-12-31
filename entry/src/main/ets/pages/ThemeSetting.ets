@@ -1,4 +1,3 @@
-
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -112,9 +111,7 @@ struct ThemeSetting {
   private darkTextPicked: boolean = false;
   @State showPaletteSheet: boolean = false; // 候选色浮层开关
   @State draftCustom: iPresetColor | undefined = undefined; // 未应用的取色结果草稿，仅本页预览，不写入全局 customPreset
-  readonly singleRotate: number = 360 / colorNum;
 
-  pathStack: NavPathStack = new NavPathStack();
   @State imgDrawnWidth: number = 0; // 底色块尺寸＝预览图实际绘制区域（Contain 适配后）
   @State imgDrawnHeight: number = 0;
   private imgLoadedWidth: number = 0; // 解码后图片原始尺寸（px）
@@ -140,509 +137,11 @@ struct ThemeSetting {
     NavDestination() {
       Scroll() {
         Column({ space: 16 }) {
-          Column() {
-            Row({ space: 5 }) {
-              Image($r('app.media.shutter_photo'))
-                .height(30);
-              Text($r('app.string.custom_background'))
-                .fontSize(20)
-                .fontWeight(FontWeight.Bold);
-              Divider()
-                .layoutWeight(1);
-              Toggle({ isOn: $$this.isShown, type: ToggleType.Switch })
-                .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
-                .onChange((value: boolean) => {
-                  if (BackgroundImage.imgPath == '' && this.selectResult == undefined && value) {
-                    this.isShown = false;
-                    this.SelectImage();
-                  }
-                });
-            }
-            .padding(10)
-            .width('100%')
-
-            Stack() {
-              // 底色与实际主页面一致（Index 背景图下的纯白/纯黑）。不能挂在 Image 上（会被 opacity 一起变透明），
-              // 也不能铺满 Stack：Contain 在组件被钳制时会留白，底色需按实际绘制区域单独铺一块
-              Column()
-                .backgroundColor(resolveDarkMode(this.colorMode, this.getUIContext().getHostContext() as Context) ? '#000000' : '#FFFFFF')
-                .width(this.imgDrawnWidth)
-                .height(this.imgDrawnHeight)
-                .animation({ duration: 500, curve: Curve.Ease, delay: 20 })
-                .borderRadius(16)
-                .visibility(this.isShown ? Visibility.Visible : Visibility.None)
-
-              Image(this.isShown ? this.imgPreview : $r('app.media.suspect'))
-                .alt($r('app.media.suspect'))
-                .width('100%')
-                .height(this.isShown ? undefined : 180)
-                .constraintSize({ minHeight: 80, maxHeight: 360 })
-                .borderRadius(16)
-                .objectFit(ImageFit.Contain)
-                .opacity(this.isShown ? this.imgBrightness / 100 * this.previewBrightnessFactor() : 1)
-                .autoResize(true)
-                .interpolation(ImageInterpolation.Medium)
-                .animation({ duration: 500, curve: Curve.Ease })
-                .onComplete((value) => {
-                  if (value !== undefined) {
-                    this.imgLoadedWidth = value.width;
-                    this.imgLoadedHeight = value.height;
-                    this.updateDrawnSize();
-                    let swapTemp: number;
-                    if (value.width > value.height) {
-                      swapTemp = value.width;
-                      value.width = value.height;
-                      value.height = swapTemp;
-                    }
-                    if (value.width > this.windowWidth * 3 || value.height > this.windowHeight * 3 || this.imageSize > 50000000) {
-                      this.showWarning = true;
-                    } else {
-                      this.showWarning = false;
-                    }
-                  } else {
-                    this.showWarning = false;
-                  }
-                })
-                .onAreaChange((oldArea: Area, newArea: Area) => {
-                  this.imgAreaWidth = newArea.width as number;
-                  this.imgAreaHeight = newArea.height as number;
-                  this.updateDrawnSize();
-                })
-
-              Button($r('app.string.pick_image'))
-                .buttonStyle(ButtonStyleMode.NORMAL)
-                .backgroundBlurStyle(this.showBlurSlider ? this.blurNum : undefined)
-                .opacity(this.showBlurSlider ? 1 : this.opacityNum / 100)
-                .onClick(() => {
-                  this.SelectImage();
-                })
-            }
-            .margin({ bottom: 5, left: 16, right: 16 })
-
-            Row() {
-              Text($r('app.string.background_opaque'))
-                .layoutWeight(1)
-                .textAlign(TextAlign.Center)
-                .fontWeight(this.showBlurSlider ? FontWeight.Normal : FontWeight.Bold)
-              Toggle({ isOn: $$this.showBlurSlider, type: ToggleType.Switch })
-                .switchStyle({ unselectedColor: presetColor[BackgroundImage.themeColor].accentColor })
-                .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
-              Text($r('app.string.background_blur'))
-                .layoutWeight(1)
-                .textAlign(TextAlign.Center)
-                .fontWeight(this.showBlurSlider ? FontWeight.Bold : FontWeight.Normal)
-
-              Select([{ value: '不透明' }, { value: '半透明' }, { value: '带模糊' }, { value: '纯享版' }, { value: '全覆盖' } ])
-                .controlSize(ControlSize.SMALL)
-                .value('选预设')
-                .onSelect((index: number) => {
-                  switch (index) {
-                    case 0:
-                      this.showBlurSlider = false;
-                      this.opacityNum = 100;
-                      this.imgBrightness = 100;
-                      break;
-                    case 1:
-                      this.showBlurSlider = false;
-                      this.opacityNum = 85;
-                      this.imgBrightness = 100;
-                      break;
-                    case 2:
-                      this.showBlurSlider = true;
-                      this.blurNum = BlurStyle.COMPONENT_REGULAR;
-                      this.sliderNum = 3;
-                      break;
-                    case 3:
-                      this.showBlurSlider = true;
-                      this.blurNum = BlurStyle.NONE;
-                      this.sliderNum = 0;
-                      this.autoDecBright = true;
-                      break;
-                    case 4:
-                      this.showBlurSlider = false;
-                      this.opacityNum = 25;
-                      this.imgBrightness = 25;
-                      this.autoDecBright = false;
-                      break;
-                  }
-                })
-            }
-            .padding({ right: 16 })
-
-            Row() {
-              if (this.showBlurSlider) {
-                Text($r('app.string.grid_background_blur'))
-                Slider({
-                  value: this.sliderNum,
-                  min: 0,
-                  max: 5,
-                  step: 1,
-                  style: SliderStyle.InSet
-                })
-                  .showSteps(true)
-                  .layoutWeight(1)
-                  .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
-                  .onChange((value: number) => {
-                    this.sliderNum = value;
-                    switch (value) {
-                      case 0:
-                        this.blurNum = BlurStyle.NONE;
-                        break;
-                      case 1:
-                        this.blurNum = BlurStyle.COMPONENT_ULTRA_THIN;
-                        break;
-                      case 2:
-                        this.blurNum = BlurStyle.COMPONENT_THIN;
-                        break;
-                      case 3:
-                        this.blurNum = BlurStyle.COMPONENT_REGULAR;
-                        break;
-                      case 4:
-                        this.blurNum = BlurStyle.COMPONENT_THICK;
-                        break;
-                      case 5:
-                        this.blurNum = BlurStyle.COMPONENT_ULTRA_THICK;
-                        break;
-                    }
-                  })
-              } else {
-                Text($r('app.string.grid_background_opacity'))
-                Slider({
-                  value: this.opacityNum,
-                  min: 25,
-                  max: 100,
-                  step: 1,
-                  style: SliderStyle.InSet
-                })
-                  .showTips(true, `${this.opacityNum}%`)
-                  .layoutWeight(1)
-                  .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
-                  .onChange((value: number) => {
-                    this.opacityNum = value;
-                  });
-              }
-            }
-            .padding({ left: 16, right: 16 });
-
-            Row() {
-              Text($r('app.string.basic_brightness'));
-
-              Slider({
-                value: this.imgBrightness,
-                min: 0,
-                max: 100,
-                step: 1,
-                style: SliderStyle.InSet
-              })
-                .showSteps(false)
-                .showTips(true)
-                .layoutWeight(1)
-                .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
-                .onChange((value: number) => {
-                  this.imgBrightness = value;
-                });
-            }
-            .padding({ left: 16, right: 16 })
-
-            Row() {
-              Text($r('app.string.auto_decrease_background_brightness'))
-                .layoutWeight(1)
-
-              Toggle({ isOn: $$this.autoDecBright, type: ToggleType.Checkbox })
-                .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
-                .padding({ right: 16 })
-            }
-            .padding({ left: 16, right: 16 });
-
-            Text($r('app.string.too_large_bg_image'))
-              .fontColor($r('app.color.red'))
-              .fontSize(15)
-              .visibility(this.showWarning ? Visibility.Visible : Visibility.None);
-          }
-          .padding({ bottom: 6 })
-          .backgroundBlurStyle(BackgroundImage.blurLevel)
-          .borderRadius(23)
-
-          Column() {
-            Row() {
-              Image($r('app.media.custom_theme_color'))
-                .height(30)
-                .margin({ right: 5 });
-              Text($r('app.string.custom_theme_color'))
-                .fontSize(20)
-                .fontWeight(FontWeight.Bold)
-                .layoutWeight(1)
-                .fontColor('#000');
-              Text(this.previewPreset(presetColor[this.selectedColor], this.selectedColor).name)
-                .fontSize(16)
-                .margin({ right: 7 })
-                .fontColor('#fff');
-            }
-            .padding(10)
-            .borderRadius(BackgroundImage.blurLevel === undefined ? 23 : undefined)
-            .linearGradient({
-              angle: 90,
-              colors: [[this.previewPreset(presetColor[this.selectedColor], this.selectedColor).lightBgColor, 0.0],
-                [this.previewPreset(presetColor[this.selectedColor], this.selectedColor).darkBgColor, 1.0]]
-            })
-
-            Row({ space: 6 }) {
-              Button(this.extractingColor ? $r('app.string.extracting_theme_color') : $r('app.string.extract_theme_color'))
-                .buttonStyle(ButtonStyleMode.NORMAL)
-                .enabled(!this.extractingColor)
-                .onClick(() => {
-                  this.extractThemeFromImage();
-                })
-              Button($r('app.string.pick_theme_colors_button'))
-                .buttonStyle(ButtonStyleMode.NORMAL)
-                .visibility(this.paletteCandidates.length > 0 ? Visibility.Visible : Visibility.None)
-                .onClick(() => {
-                  this.showPaletteSheet = true;
-                })
-            }
-            .margin({ top: 6, bottom: 6 })
-
-            Stack({ alignContent: Alignment.Center }) {
-              Text($r('app.string.slide_click'))
-                .fontSize(13)
-                .fontColor($r('app.color.transparent_text'))
-
-              ForEach(presetColor, (singleColor: iPresetColor, index: number) => {
-                Progress({
-                  value: calculateProgress(colorNum, this.selectedColor, index),
-                  type: ProgressType.Eclipse
-                })
-                  .width(diameter)
-                  .color(this.previewPreset(singleColor, index).lightBgColor)
-                  .backgroundColor(this.previewPreset(singleColor, index).accentColor)
-                  .offset({
-                    x: distance * Math.sin(360 * index / colorNum * (Math.PI / 180)),
-                    y: -distance * Math.cos(360 * index / colorNum * (Math.PI / 180))
-                  })
-                // .onTouch(() => {
-                //   this.selectedColor = index;
-                // })
-              })
-
-              Image($r('app.media.selected'))
-                .width(diameter * 0.6)
-                .height(diameter * 0.6)
-                .offset({
-                  x: distance * Math.sin(360 * this.selectedColor / colorNum * (Math.PI / 180)),
-                  y: -distance * Math.cos(360 * this.selectedColor / colorNum * (Math.PI / 180))
-                })
-
-              // Toggle({ type: ToggleType.Switch, isOn: true }).selectedColor(presetColor[this.selectedColor][2])
-            }
-            .height(halfSize * 2)
-            .width(halfSize * 2)
-            .borderStyle(BorderStyle.Dotted)
-            .borderWidth(1)
-            .borderColor($r('app.color.normal_text'))
-            .margin({ bottom: 6 })
-            .gesture(
-              GestureGroup(GestureMode.Exclusive,
-                TapGesture()
-                  .onAction((event: GestureEvent) => {
-                    this.selectedColor = posToIndex(event.fingerList[0].localX, event.fingerList[0].localY);
-                  }),
-                PanGesture()
-                  .onActionUpdate((event: GestureEvent) => {
-                    this.selectedColor = posToIndex(event.fingerList[0].localX, event.fingerList[0].localY);
-                  })
-              )
-            )
-          }
-          .backgroundBlurStyle(BackgroundImage.blurLevel)
-          .borderRadius(BackgroundImage.blurLevel === undefined ? undefined : 23)
-          .clip(true)
-
-          Row({ space: 12 }) {
-            Column({ space: 4 }) {
-              Text($r('app.string.theme_icons'))
-                .fontSize(20)
-                .fontWeight(FontWeight.Bold)
-              Text($r('app.string.theme_icons_hint'))
-                .fontSize(13)
-                .fontColor($r('app.color.transparent_text'))
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-            Toggle({ isOn: $$this.themeIcons, type: ToggleType.Switch })
-              .selectedColor(this.previewPreset(presetColor[this.selectedColor], this.selectedColor).accentColor)
-              .accessibilityText($r('app.string.theme_icons'))
-          }
-          .width('100%')
-          .padding(16)
-          .backgroundBlurStyle(BackgroundImage.blurLevel)
-          .borderRadius(23)
-
-          Column() {
-            Row({ space: 5 }) {
-              Image($r('app.media.dark_mode'))
-                .height(30);
-              Text($r('app.string.change_dark_light_mode'))
-                .fontSize(20)
-                .fontWeight(FontWeight.Bold);
-            }
-            .width('100%')
-            .padding(10)
-
-            Column() {
-              Row() {
-                Image($r('app.media.brightness'))
-                  .height(27)
-                  .width(27)
-                  .margin({ right: 12, left: 2 })
-                Text($r('app.string.light'))
-                  .layoutWeight(1)
-                Image($r('app.media.selected'))
-                  .visibility(this.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT ? Visibility.Visible : Visibility.Hidden)
-                  .height(27)
-                  .width(27)
-              }
-              .width('100%')
-              .height(45)
-              .onClick(() => {
-                if (this.colorMode !== ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT) {
-                  this.colorMode = ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT;
-                  // this.getUIContext().getHostContext()?.getApplicationContext().setColorMode(this.colorMode);
-                  // UnifiedPreferences.putSync('ColorMode', this.colorMode);
-                }
-              })
-
-              Divider();
-              Row() {
-                Image($r('app.media.moon'))
-                  .height(27)
-                  .width(27)
-                  .margin({ right: 12, left: 2 })
-                Text($r('app.string.dark'))
-                  .layoutWeight(1)
-                Image($r('app.media.selected'))
-                  .visibility(this.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK ? Visibility.Visible : Visibility.Hidden)
-                  .height(27)
-                  .width(27)
-              }
-              .width('100%')
-              .height(45)
-              .justifyContent(FlexAlign.SpaceBetween)
-              .onClick(() => {
-                if (this.colorMode !== ConfigurationConstant.ColorMode.COLOR_MODE_DARK) {
-                  this.colorMode = ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
-                  // this.getUIContext().getHostContext()?.getApplicationContext().setColorMode(this.colorMode);
-                  // UnifiedPreferences.putSync('ColorMode', this.colorMode);
-                }
-              })
-
-              Divider();
-              Row() {
-                Image($r('app.media.follow_system'))
-                  .height(27)
-                  .width(27)
-                  .margin({ right: 12, left: 2 })
-                Text($r('app.string.follow_system'))
-                  .layoutWeight(1)
-                Image($r('app.media.selected'))
-                  .visibility(this.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET ? Visibility.Visible : Visibility.Hidden)
-                  .height(27)
-                  .width(27)
-              }
-              .width('100%')
-              .height(45)
-              .justifyContent(FlexAlign.SpaceBetween)
-              .onClick(() => {
-                if (this.colorMode !== ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET) {
-                  this.colorMode = ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
-                  // this.getUIContext().getHostContext()?.getApplicationContext().setColorMode(this.colorMode);
-                  // UnifiedPreferences.putSync('ColorMode', this.colorMode);
-                }
-              })
-            }
-            .justifyContent(FlexAlign.SpaceEvenly)
-            .padding({ left: 16, right: 16 })
-            .margin({ bottom: 10 })
-          }
-          .backgroundBlurStyle(BackgroundImage.blurLevel)
-          .borderRadius(23)
-
-          Row() {
-            Text($r('app.string.title_bar_appearance'))
-              .fontSize(20)
-              .fontWeight(FontWeight.Bold)
-              .layoutWeight(1)
-            Select([
-              { value: this.titleBarLabels[ThemeColorMode.SYSTEM] },
-              { value: this.titleBarLabels[ThemeColorMode.LIGHT] },
-              { value: this.titleBarLabels[ThemeColorMode.DARK] }
-            ])
-              .selected(this.titleBarMode)
-              .value(this.titleBarLabels[this.titleBarMode])
-              .onSelect((index: number) => {
-                this.titleBarMode = index;
-              })
-          }
-          .width('100%')
-          .padding(16)
-          .backgroundBlurStyle(BackgroundImage.blurLevel)
-          .borderRadius(23)
-
-          Column() {
-            Row({ space: 5 }) {
-              Image($r('app.media.rotate'))
-                .height(30);
-              Text($r('app.string.change_navigation_mode'))
-                .fontSize(20)
-                .fontWeight(FontWeight.Bold);
-            }
-            .width('100%')
-            .padding(10)
-
-            Column() {
-              Row() {
-                Image($r('app.media.resize'))
-                  .height(27)
-                  .width(27)
-                  .margin({ right: 12, left: 2 })
-                Text($r('app.string.adapt_window_width'))
-                  .layoutWeight(1)
-                Image($r('app.media.selected'))
-                  .visibility(this.adaptSplit === NavigationMode.Auto ? Visibility.Visible : Visibility.Hidden)
-                  .height(27)
-                  .width(27)
-              }
-              .width('100%')
-              .height(45)
-              .onClick(() => {
-                this.adaptSplit = NavigationMode.Auto;
-              })
-
-              Divider();
-              Row() {
-                Image($r('app.media.full_screen'))
-                  .height(27)
-                  .width(27)
-                  .margin({ right: 12, left: 2 })
-                Text($r('app.string.force_stack_mode'))
-                  .layoutWeight(1)
-                Image($r('app.media.selected'))
-                  .visibility(this.adaptSplit === NavigationMode.Stack ? Visibility.Visible : Visibility.Hidden)
-                  .height(27)
-                  .width(27)
-              }
-              .width('100%')
-              .height(45)
-              .justifyContent(FlexAlign.SpaceBetween)
-              .onClick(() => {
-                this.adaptSplit = NavigationMode.Stack;
-              })
-            }
-            .justifyContent(FlexAlign.SpaceEvenly)
-            .padding({ left: 16, right: 16 })
-            .margin({ bottom: 10 })
-          }
-          .backgroundBlurStyle(BackgroundImage.blurLevel)
-          .borderRadius(23)
+          this.backgroundSection()
+          this.themeColorSection()
+          this.colorModeSection()
+          this.adaptSplitSection()
+          this.miscellaneousSection()
         }
         .padding(9)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
@@ -667,9 +166,445 @@ struct ThemeSetting {
       backgroundColor: Color.Transparent,
       blurStyle: BlurStyle.Regular
     })
-    .onReady((context: NavDestinationContext) => {
-      this.pathStack = context.pathStack;
-    })
+  }
+
+  @Builder
+  backgroundSection() {
+    Column() {
+      Row({ space: 5 }) {
+        Image($r('app.media.shutter_photo'))
+          .height(30);
+        Text($r('app.string.custom_background'))
+          .fontSize(20)
+          .fontWeight(FontWeight.Bold);
+        Divider()
+          .layoutWeight(1);
+        Toggle({ isOn: $$this.isShown, type: ToggleType.Switch })
+          .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
+          .onChange((value: boolean) => {
+            if (BackgroundImage.imgPath == '' && this.selectResult == undefined && value) {
+              this.isShown = false;
+              this.SelectImage();
+            }
+          });
+      }
+      .padding(10)
+      .width('100%')
+
+      Stack() {
+        // 底色与实际主页面一致（Index 背景图下的纯白/纯黑）。不能挂在 Image 上（会被 opacity 一起变透明），
+        // 也不能铺满 Stack：Contain 在组件被钳制时会留白，底色需按实际绘制区域单独铺一块
+        Column()
+          .backgroundColor(resolveDarkMode(this.colorMode, this.getUIContext().getHostContext() as Context) ? '#000000' : '#FFFFFF')
+          .width(this.imgDrawnWidth)
+          .height(this.imgDrawnHeight)
+          .animation({ duration: 500, curve: Curve.Ease, delay: 20 })
+          .borderRadius(16)
+          .visibility(this.isShown ? Visibility.Visible : Visibility.None)
+
+        Image(this.isShown ? this.imgPreview : $r('app.media.suspect'))
+          .alt($r('app.media.suspect'))
+          .width('100%')
+          .height(this.isShown ? undefined : 180)
+          .constraintSize({ minHeight: 80, maxHeight: 360 })
+          .borderRadius(16)
+          .objectFit(ImageFit.Contain)
+          .opacity(this.isShown ? this.imgBrightness / 100 * this.previewBrightnessFactor() : 1)
+          .autoResize(true)
+          .interpolation(ImageInterpolation.Medium)
+          .animation({ duration: 500, curve: Curve.Ease })
+          .onComplete((value) => {
+            if (value !== undefined) {
+              this.imgLoadedWidth = value.width;
+              this.imgLoadedHeight = value.height;
+              this.updateDrawnSize();
+              let swapTemp: number;
+              if (value.width > value.height) {
+                swapTemp = value.width;
+                value.width = value.height;
+                value.height = swapTemp;
+              }
+              if (value.width > this.windowWidth * 3 || value.height > this.windowHeight * 3 || this.imageSize > 50000000) {
+                this.showWarning = true;
+              } else {
+                this.showWarning = false;
+              }
+            } else {
+              this.showWarning = false;
+            }
+          })
+          .onAreaChange((oldArea: Area, newArea: Area) => {
+            this.imgAreaWidth = newArea.width as number;
+            this.imgAreaHeight = newArea.height as number;
+            this.updateDrawnSize();
+          })
+
+        Button($r('app.string.pick_image'))
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .backgroundBlurStyle(this.showBlurSlider ? this.blurNum : undefined)
+          .opacity(this.showBlurSlider ? 1 : this.opacityNum / 100)
+          .onClick(() => {
+            this.SelectImage();
+          })
+      }
+      .margin({ bottom: 5, left: 16, right: 16 })
+
+      Row() {
+        Text($r('app.string.background_opaque'))
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .fontWeight(this.showBlurSlider ? FontWeight.Normal : FontWeight.Bold)
+        Toggle({ isOn: $$this.showBlurSlider, type: ToggleType.Switch })
+          .switchStyle({ unselectedColor: presetColor[BackgroundImage.themeColor].accentColor })
+          .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
+        Text($r('app.string.background_blur'))
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .fontWeight(this.showBlurSlider ? FontWeight.Bold : FontWeight.Normal)
+
+        Select([{ value: '不透明' }, { value: '半透明' }, { value: '带模糊' }, { value: '纯享版' }, { value: '全覆盖' } ])
+          .controlSize(ControlSize.SMALL)
+          .value('选预设')
+          .onSelect((index: number) => {
+            switch (index) {
+              case 0:
+                this.showBlurSlider = false;
+                this.opacityNum = 100;
+                this.imgBrightness = 100;
+                break;
+              case 1:
+                this.showBlurSlider = false;
+                this.opacityNum = 85;
+                this.imgBrightness = 100;
+                break;
+              case 2:
+                this.showBlurSlider = true;
+                this.blurNum = BlurStyle.COMPONENT_REGULAR;
+                this.sliderNum = 3;
+                break;
+              case 3:
+                this.showBlurSlider = true;
+                this.blurNum = BlurStyle.NONE;
+                this.sliderNum = 0;
+                this.autoDecBright = true;
+                break;
+              case 4:
+                this.showBlurSlider = false;
+                this.opacityNum = 25;
+                this.imgBrightness = 25;
+                this.autoDecBright = false;
+                break;
+            }
+          })
+      }
+      .padding({ right: 16 })
+
+      Row() {
+        if (this.showBlurSlider) {
+          Text($r('app.string.grid_background_blur'))
+          Slider({
+            value: this.sliderNum,
+            min: 0,
+            max: 5,
+            step: 1,
+            style: SliderStyle.InSet
+          })
+            .showSteps(true)
+            .layoutWeight(1)
+            .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
+            .onChange((value: number) => {
+              this.sliderNum = value;
+              switch (value) {
+                case 0:
+                  this.blurNum = BlurStyle.NONE;
+                  break;
+                case 1:
+                  this.blurNum = BlurStyle.COMPONENT_ULTRA_THIN;
+                  break;
+                case 2:
+                  this.blurNum = BlurStyle.COMPONENT_THIN;
+                  break;
+                case 3:
+                  this.blurNum = BlurStyle.COMPONENT_REGULAR;
+                  break;
+                case 4:
+                  this.blurNum = BlurStyle.COMPONENT_THICK;
+                  break;
+                case 5:
+                  this.blurNum = BlurStyle.COMPONENT_ULTRA_THICK;
+                  break;
+              }
+            })
+        } else {
+          Text($r('app.string.grid_background_opacity'))
+          Slider({
+            value: this.opacityNum,
+            min: 25,
+            max: 100,
+            step: 1,
+            style: SliderStyle.InSet
+          })
+            .showTips(true, `${this.opacityNum}%`)
+            .layoutWeight(1)
+            .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
+            .onChange((value: number) => {
+              this.opacityNum = value;
+            });
+        }
+      }
+      .padding({ left: 16, right: 16 });
+
+      Row() {
+        Text($r('app.string.basic_brightness'));
+
+        Slider({
+          value: this.imgBrightness,
+          min: 0,
+          max: 100,
+          step: 1,
+          style: SliderStyle.InSet
+        })
+          .showSteps(false)
+          .showTips(true)
+          .layoutWeight(1)
+          .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
+          .onChange((value: number) => {
+            this.imgBrightness = value;
+          });
+      }
+      .padding({ left: 16, right: 16 })
+
+      Row() {
+        Text($r('app.string.auto_decrease_background_brightness'))
+          .layoutWeight(1)
+
+        Toggle({ isOn: $$this.autoDecBright, type: ToggleType.Checkbox })
+          .selectedColor(presetColor[BackgroundImage.themeColor].accentColor)
+          .padding({ right: 16 })
+      }
+      .padding({ left: 16, right: 16 });
+
+      Text($r('app.string.too_large_bg_image'))
+        .fontColor($r('app.color.red'))
+        .fontSize(15)
+        .visibility(this.showWarning ? Visibility.Visible : Visibility.None);
+    }
+    .padding({ bottom: 6 })
+    .backgroundBlurStyle(BackgroundImage.blurLevel)
+    .borderRadius(23)
+  }
+
+  @Builder
+  themeColorSection() {
+    Column() {
+      Row() {
+        Image($r('app.media.custom_theme_color'))
+          .height(30)
+          .margin({ right: 5 });
+        Text($r('app.string.custom_theme_color'))
+          .fontSize(20)
+          .fontWeight(FontWeight.Bold)
+          .layoutWeight(1)
+          .fontColor('#000');
+        Text(this.previewPreset(presetColor[this.selectedColor], this.selectedColor).name)
+          .fontSize(16)
+          .margin({ right: 7 })
+          .fontColor('#fff');
+      }
+      .padding(10)
+      .borderRadius(BackgroundImage.blurLevel === undefined ? 23 : undefined)
+      .linearGradient({
+        angle: 90,
+        colors: [[this.previewPreset(presetColor[this.selectedColor], this.selectedColor).lightBgColor, 0.0],
+          [this.previewPreset(presetColor[this.selectedColor], this.selectedColor).darkBgColor, 1.0]]
+      })
+
+      Row({ space: 6 }) {
+        Button(this.extractingColor ? $r('app.string.extracting_theme_color') : $r('app.string.extract_theme_color'))
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .enabled(!this.extractingColor)
+          .onClick(() => {
+            this.extractThemeFromImage();
+          })
+        Button($r('app.string.pick_theme_colors_button'))
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .visibility(this.paletteCandidates.length > 0 ? Visibility.Visible : Visibility.None)
+          .onClick(() => {
+            this.showPaletteSheet = true;
+          })
+      }
+      .margin({ top: 6, bottom: 6 })
+
+      Stack({ alignContent: Alignment.Center }) {
+        Text($r('app.string.slide_click'))
+          .fontSize(13)
+          .fontColor($r('app.color.transparent_text'))
+
+        ForEach(presetColor, (singleColor: iPresetColor, index: number) => {
+          Progress({
+            value: calculateProgress(colorNum, this.selectedColor, index),
+            type: ProgressType.Eclipse
+          })
+            .width(diameter)
+            .color(this.previewPreset(singleColor, index).lightBgColor)
+            .backgroundColor(this.previewPreset(singleColor, index).accentColor)
+            .offset({
+              x: distance * Math.sin(360 * index / colorNum * (Math.PI / 180)),
+              y: -distance * Math.cos(360 * index / colorNum * (Math.PI / 180))
+            })
+        })
+
+        Image($r('app.media.selected'))
+          .width(diameter * 0.6)
+          .height(diameter * 0.6)
+          .offset({
+            x: distance * Math.sin(360 * this.selectedColor / colorNum * (Math.PI / 180)),
+            y: -distance * Math.cos(360 * this.selectedColor / colorNum * (Math.PI / 180))
+          })
+      }
+      .height(halfSize * 2)
+      .width(halfSize * 2)
+      .borderStyle(BorderStyle.Dotted)
+      .borderWidth(1)
+      .borderColor($r('app.color.normal_text'))
+      .margin({ bottom: 6 })
+      .gesture(
+        GestureGroup(GestureMode.Exclusive,
+          TapGesture()
+            .onAction((event: GestureEvent) => {
+              this.selectedColor = posToIndex(event.fingerList[0].localX, event.fingerList[0].localY);
+            }),
+          PanGesture()
+            .onActionUpdate((event: GestureEvent) => {
+              this.selectedColor = posToIndex(event.fingerList[0].localX, event.fingerList[0].localY);
+            })
+        )
+      )
+    }
+    .backgroundBlurStyle(BackgroundImage.blurLevel)
+    .borderRadius(BackgroundImage.blurLevel === undefined ? undefined : 23)
+    .clip(true)
+  }
+
+  @Builder
+  sectionHeader(icon: Resource, title: Resource) {
+    Row({ space: 5 }) {
+      Image(icon)
+        .height(30)
+      Text(title)
+        .fontSize(20)
+        .fontWeight(FontWeight.Bold)
+    }
+    .width('100%')
+    .padding(10)
+  }
+
+  @Builder
+  modeOption(icon: Resource, label: Resource, isSelected: () => boolean, onSelect: () => void) {
+    Row() {
+      Image(icon)
+        .height(27)
+        .width(27)
+        .margin({ right: 12, left: 2 })
+      Text(label)
+        .layoutWeight(1)
+      Image($r('app.media.selected'))
+        .visibility(isSelected() ? Visibility.Visible : Visibility.Hidden)
+        .height(27)
+        .width(27)
+    }
+    .width('100%')
+    .height(45)
+    .onClick(onSelect)
+  }
+
+  @Builder
+  colorModeSection() {
+    Column() {
+      this.sectionHeader($r('app.media.dark_mode'), $r('app.string.change_dark_light_mode'))
+      Column() {
+        this.modeOption($r('app.media.brightness'), $r('app.string.light'),
+          () => this.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT, () => {
+            this.colorMode = ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT;
+          })
+        Divider()
+        this.modeOption($r('app.media.moon'), $r('app.string.dark'),
+          () => this.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK, () => {
+            this.colorMode = ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+          })
+        Divider()
+        this.modeOption($r('app.media.follow_system'), $r('app.string.follow_system'),
+          () => this.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET, () => {
+            this.colorMode = ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
+          })
+      }
+      .padding({ left: 16, right: 16 })
+      .margin({ bottom: 10 })
+    }
+    .backgroundBlurStyle(BackgroundImage.blurLevel)
+    .borderRadius(23)
+  }
+
+  @Builder
+  adaptSplitSection() {
+    Column() {
+      this.sectionHeader($r('app.media.rotate'), $r('app.string.change_navigation_mode'))
+      Column() {
+        this.modeOption($r('app.media.resize'), $r('app.string.adapt_window_width'),
+          () => this.adaptSplit === NavigationMode.Auto, () => {
+            this.adaptSplit = NavigationMode.Auto;
+          })
+        Divider()
+        this.modeOption($r('app.media.full_screen'), $r('app.string.force_stack_mode'),
+          () => this.adaptSplit === NavigationMode.Stack, () => {
+            this.adaptSplit = NavigationMode.Stack;
+          })
+      }
+      .padding({ left: 16, right: 16 })
+      .margin({ bottom: 10 })
+    }
+    .backgroundBlurStyle(BackgroundImage.blurLevel)
+    .borderRadius(23)
+  }
+
+  @Builder
+  miscellaneousSection() {
+    Column() {
+      this.sectionHeader($r('app.media.ellipsis_circle'), $r('app.string.miscellaneous'))
+      Column() {
+        Row({ space: 12 }) {
+          Text($r('app.string.theme_icons'))
+            .layoutWeight(1)
+          Toggle({ isOn: $$this.themeIcons, type: ToggleType.Switch })
+            .selectedColor(this.previewPreset(presetColor[this.selectedColor], this.selectedColor).accentColor)
+            .accessibilityText($r('app.string.theme_icons'))
+        }
+        .width('100%')
+        .constraintSize({ minHeight: 45 })
+
+        Divider()
+        Row({ space: 12 }) {
+          Text($r('app.string.title_bar_appearance'))
+            .layoutWeight(1)
+          Select([
+            { value: this.titleBarLabels[ThemeColorMode.SYSTEM] },
+            { value: this.titleBarLabels[ThemeColorMode.LIGHT] },
+            { value: this.titleBarLabels[ThemeColorMode.DARK] }
+          ])
+            .selected(this.titleBarMode)
+            .value(this.titleBarLabels[this.titleBarMode])
+            .onSelect((index: number) => {
+              this.titleBarMode = index;
+            })
+        }
+        .width('100%')
+        .constraintSize({ minHeight: 45 })
+      }
+      .padding({ left: 16, right: 16 })
+      .margin({ bottom: 10 })
+    }
+    .backgroundBlurStyle(BackgroundImage.blurLevel)
+    .borderRadius(23)
   }
 
   /**
@@ -970,7 +905,6 @@ struct ThemeSetting {
     BackgroundImage.refreshDisplay();
     // 导航模式热更新：写偏好键adaptSplit（Index的.mode()绑定），实际模式仍由onNavigationModeChange写入isSplit供Webview判断
     AppStorage.setOrCreate('adaptSplit', this.adaptSplit);
-    // 不退出 this.pathStack.pop();
   }
 
   SelectImage() {
