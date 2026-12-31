@@ -1274,6 +1274,13 @@ struct AIChat {
       .width('100%').constraintSize({ maxWidth: 760 }).height('100%')
       .onDrop((event: DragEvent) => this.dropFiles(event))
       .padding({ left: 16, right: 16, bottom: 12 })
+      // 与 NavDestination 上的图片查看器分开绑定，避免关闭面板时误关预览。
+      .bindSheet($$this.contextSheet, this.contextSheetContent(), {
+        height: SheetSize.LARGE, preferType: SheetType.CENTER, showClose: false,
+        onDisappear: () => {
+          this.usageSession++;
+        }
+      })
     }
     .title({ main: this.chatTitle || '新对话', sub: `与 ${this.personas[0].nickname} 聊天` }, {
       backgroundBlurStyle: BackgroundImage.blurLevel,
@@ -1282,12 +1289,6 @@ struct AIChat {
     .bindContentCover($$this.showViewer, this.imageViewer(), {
       onWillDismiss: (action: DismissContentCoverAction) => this.viewerController.onWillDismiss(action),
       modalTransition: ModalTransition.NONE, backgroundColor: Color.Transparent, enableSafeArea: true
-    })
-    .bindSheet($$this.contextSheet, this.contextSheetContent(), {
-      height: SheetSize.LARGE, preferType: SheetType.CENTER, showClose: false,
-      onDisappear: () => {
-        this.usageSession++;
-      }
     })
     .onBackPressed(() => {
       if (!this.formulaMode) return false;
