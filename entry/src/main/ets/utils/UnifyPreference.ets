@@ -3,6 +3,7 @@ import { preferences } from '@kit.ArkData';
 
 export const PREF_NAME = 'unified_preference';
 export const CHAT_AUTO_TITLE_KEY = 'chatAutoTitle';
+export const CHAT_SEND_ON_ENTER_KEY = 'chatSendOnEnter';
 /** 单次回复中 AI 调用工具的次数上限 */
 export const CHAT_TOOL_LIMIT_KEY = 'chatToolLimit';
 

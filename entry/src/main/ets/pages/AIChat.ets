@@ -1,3 +1,4 @@
+import { KeyCode } from '@kit.InputKit';
 import BackgroundImage, { presetColor } from '../utils/BgImageManager';
 import { chatAccent, chatInk, onChatAccent } from '../view/ChatTheme';
 import { enabledTools } from '../ai_tools/Registry';
@@ -8,7 +9,7 @@ import { unifiedDataChannel, uniformDataStruct, uniformTypeDescriptor } from '@k
 import { fileUri } from '@kit.CoreFileKit';
 import { formulaIcons } from '../utils/FormulaIcons';
 import RenameDialog from '../view/RenameDialog';
-import UnifiedPreferences, { CHAT_AUTO_TITLE_KEY } from '../utils/UnifyPreference';
+import UnifiedPreferences, { CHAT_AUTO_TITLE_KEY, CHAT_SEND_ON_ENTER_KEY } from '../utils/UnifyPreference';
 import { ChatGeneration, chatProviders, historyTokens } from '../utils/ChatProviders';
 import { ChatReply, draftTokens, HistoryUsage, Provider, summarizedCount, withFiles } from '../utils/ChatProtocol';
 import { webview } from '@kit.ArkWeb';
@@ -71,6 +72,7 @@ class ChatActions {
 @Component
 struct AIChat {
   @State private draft: string = '';
+  @State private sendOnEnter: boolean = false;
   @State private attachments: ChatImage[] = [];
   @State @Watch('refreshHistoryTokens') private files: ChatFile[] = [];
   @State private picking: boolean = false;
@@ -1181,6 +1183,21 @@ struct AIChat {
           }
           TextArea({ text: this.draft, controller: this.input, placeholder: '输入问题…' })
             .id('chatDraft')
+            .enterKeyType(this.sendOnEnter ? EnterKeyType.Send : EnterKeyType.NEW_LINE)
+            .onKeyPreIme((event: KeyEvent): boolean => {
+              if (event.type !== KeyType.Down ||
+                (event.keyCode !== KeyCode.KEYCODE_ENTER && event.keyCode !== KeyCode.KEYCODE_NUMPAD_ENTER) ||
+                !(event.getModifierKeyState?.(['Ctrl']) || event.getModifierKeyState?.(['Shift']))) return false;
+              if (this.sendOnEnter) {
+                this.input.addText('\n');
+              } else {
+                this.send(this.draft);
+              }
+              return true;
+            })
+            .onSubmit((key: EnterKeyType) => {
+              if (this.sendOnEnter && key === EnterKeyType.Send) this.send(this.draft);
+            })
             .allowDrop([
               uniformTypeDescriptor.UniformDataType.FILE_URI,
               uniformTypeDescriptor.UniformDataType.FILE,
@@ -1308,6 +1325,7 @@ struct AIChat {
       this.pathStack = context.pathStack;
     })
     .onShown(() => {
+      this.sendOnEnter = UnifiedPreferences.getBoolSync(CHAT_SEND_ON_ENTER_KEY, false);
       this.syncWebTheme();
       this.loadProvider();
       this.loadPersonas();
