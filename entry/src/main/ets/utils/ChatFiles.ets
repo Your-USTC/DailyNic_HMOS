@@ -51,6 +51,11 @@ export async function pickFiles(current: ChatFile[]): Promise<ChatFile[]> {
   const options = new picker.DocumentSelectOptions();
   options.maxSelectNumber = FILE_LIMIT - current.length;
   const uris = await new picker.DocumentViewPicker(hostContext()).select(options);
+  return importFiles(uris, current);
+}
+
+export async function importFiles(uris: string[], current: ChatFile[]): Promise<ChatFile[]> {
+  if (uris.length + current.length > FILE_LIMIT) throw new Error(`每条消息最多添加 ${FILE_LIMIT} 个文件`);
   const items: ChatFile[] = [];
   let length = current.reduce((sum: number, item: ChatFile) => sum + item.text.length, 0);
   try {

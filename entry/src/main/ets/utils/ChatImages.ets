@@ -68,9 +68,13 @@ export async function pickImages(count: number): Promise<ChatImage[]> {
   options.maxSelectNumber = count;
   options.isPhotoTakingSupported = true;
   const result = await new photoAccessHelper.PhotoViewPicker().select(options);
+  return importImages(result.photoUris);
+}
+
+export async function importImages(uris: string[]): Promise<ChatImage[]> {
   const items: ChatImage[] = [];
   try {
-    for (const uri of result.photoUris) items.push(await prepareImage(uri));
+    for (const uri of uris) items.push(await prepareImage(uri));
     return items;
   } catch (error) {
     discardImages(items);

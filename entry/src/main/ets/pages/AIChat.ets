@@ -1,9 +1,11 @@
 import BackgroundImage, { presetColor } from '../utils/BgImageManager';
 import { chatAccent, chatInk, onChatAccent } from '../view/ChatTheme';
 import { enabledTools } from '../ai_tools/Registry';
-import { discardFiles, FILE_LIMIT, pickFiles } from '../utils/ChatFiles';
+import { discardFiles, FILE_LIMIT, importFiles, pickFiles } from '../utils/ChatFiles';
 import ImageViewer, { ImageViewerController } from '../view/ImageViewer';
-import { ChatImage, discardImages, IMAGE_LIMIT, imageUri, pickImages } from '../utils/ChatImages';
+import { ChatImage, discardImages, IMAGE_LIMIT, imageUri, importImages, pickImages } from '../utils/ChatImages';
+import { unifiedDataChannel, uniformDataStruct, uniformTypeDescriptor } from '@kit.ArkData';
+import { fileUri } from '@kit.CoreFileKit';
 import { formulaIcons } from '../utils/FormulaIcons';
 import RenameDialog from '../view/RenameDialog';
 import UnifiedPreferences, { CHAT_AUTO_TITLE_KEY } from '../utils/UnifyPreference';
@@ -78,6 +80,67 @@ struct AIChat {
   private viewerIndex: number = 0;
   private draftVersion: number = 0;
   private disposed: boolean = false;
+
+  private async dropFiles(event: DragEvent): Promise<void> {
+    if (this.picking || this.saving || this.loading || this.loadFailed || this.disposed) {
+      event.setResult(DragResult.DRAG_FAILED);
+      return;
+    }
+    const version = this.draftVersion;
+    this.picking = true;
+    let files: ChatFile[] = [];
+    let images: ChatImage[] = [];
+    try {
+      const documents: string[] = [];
+      const photos: string[] = [];
+      const types = uniformTypeDescriptor.UniformDataType;
+      for (const record of event.getData().getRecords()) {
+        let uri = '';
+        if (record.getTypes().includes(types.FILE_URI)) {
+          const value = record.getEntry(types.FILE_URI);
+          uri = typeof value === 'string' ? value : (value as uniformDataStruct.FileUri)?.oriUri;
+        } else if (record instanceof unifiedDataChannel.Image) {
+          uri = record.imageUri;
+        } else if (record instanceof unifiedDataChannel.File) {
+          uri = record.uri;
+        } else if (record.getType() === types.FILE || record.getType() === types.IMAGE) {
+          const value = record.getValue();
+          if (typeof value === 'string') uri = value;
+        } else if (record.getType() === types.PLAIN_TEXT || record.getType() === types.HTML ||
+          record.getType() === types.HYPERLINK) {
+          continue;
+        }
+        if (!uri?.startsWith('file://')) throw new Error('请从文件管理器或图库拖入文件');
+        if (record.getType() === types.IMAGE ||
+          /\.(jpe?g|png|webp|heic|heif|bmp|gif)$/i.test(new fileUri.FileUri(uri).name)) {
+          photos.push(uri);
+        } else {
+          documents.push(uri);
+        }
+      }
+      if (!documents.length && !photos.length) return;
+      if (photos.length && !this.provider?.multimodal) throw new Error('当前模型不支持图片');
+      if (photos.length + this.attachments.length > IMAGE_LIMIT) throw new Error(`每条消息最多添加 ${IMAGE_LIMIT} 张图片`);
+      files = await importFiles(documents, this.files);
+      images = await importImages(photos);
+      if (version !== this.draftVersion || this.disposed) return;
+      if (files.length) this.files = this.files.concat(files);
+      if (images.length) this.attachments = this.attachments.concat(images);
+      files = [];
+      images = [];
+    } catch (error) {
+      if (!this.disposed && version === this.draftVersion) {
+        const message = (error as Error).message;
+        this.getUIContext().getPromptAction().showToast({
+          message: /^[\u4e00-\u9fa5]/.test(message) ? message : '文件读取失败，请尝试手动添加'
+        });
+      }
+    } finally {
+      discardFiles(files);
+      discardImages(images);
+      this.picking = false;
+    }
+  }
 
   private async chooseFiles(): Promise<void> {
     if (this.picking || this.saving || this.files.length >= FILE_LIMIT) return;
@@ -173,8 +236,11 @@ struct AIChat {
   @Builder
   attachMenu() {
     Menu() {
+      MenuItem({ content: '可直接将图片或文件\n拖动到页面中以导入' })
+        .contentFont({ size: 14 })
+        .hitTestBehavior(HitTestMode.None)
       if (this.provider?.multimodal) {
-        MenuItem({ content: '图片' })
+        MenuItem({ content: '相册/拍照' })
           .enabled(this.attachments.length < IMAGE_LIMIT)
           .onClick(() => this.chooseImages())
       }
@@ -384,8 +450,17 @@ struct AIChat {
                 .fontSize(13).fontColor($r('app.color.transparent_text'))
             }
             if (!this.canCompressContext()) {
-              Text('压缩会保留最近一轮，暂无更多问答可压缩。')
-                .fontSize(13).fontColor($r('app.color.transparent_text'))
+              Column({ space: 8 }) {
+                Image($r('app.media.thinking'))
+                  .width(100).height(100)
+                  .objectFit(ImageFit.Contain)
+                  .interpolation(ImageInterpolation.Medium)
+                  .draggable(false)
+                Text('压缩会保留最近一轮，暂无更多问答可压缩。')
+                  .fontSize(13).fontColor($r('app.color.transparent_text'))
+                  .textAlign(TextAlign.Center)
+              }
+              .width('100%')
             }
           }
           .alignItems(HorizontalAlign.Start)
@@ -1053,6 +1128,13 @@ struct AIChat {
       Column({ space: 6 }) {
         Stack() {
           Web({ src: $rawfile('chat/index.html'), controller: this.controller })
+            .onDrop((event: DragEvent) => this.dropFiles(event))
+            .onLoadIntercept((event) => {
+              // ArkWeb may also navigate to a dropped file after ArkUI imports it.
+              if (!this.ready || !event?.data.isMainFrame()) return false;
+              const url = event.data.getRequestUrl();
+              return url.startsWith('file:') && url !== this.controller.getUrl();
+            })
             .width('100%').height('100%').borderRadius({ bottomLeft: 18, bottomRight: 18})
             .javaScriptAccess(true)
             .javaScriptProxy({
@@ -1099,6 +1181,15 @@ struct AIChat {
           }
           TextArea({ text: this.draft, controller: this.input, placeholder: '输入问题…' })
             .id('chatDraft')
+            .allowDrop([
+              uniformTypeDescriptor.UniformDataType.FILE_URI,
+              uniformTypeDescriptor.UniformDataType.FILE,
+              uniformTypeDescriptor.UniformDataType.IMAGE,
+              uniformTypeDescriptor.UniformDataType.PLAIN_TEXT,
+              uniformTypeDescriptor.UniformDataType.HTML,
+              uniformTypeDescriptor.UniformDataType.HYPERLINK
+            ])
+            .onDrop((event: DragEvent) => this.dropFiles(event))
             .enabled(!this.saving)
             .maxLines(4)
             .width('100%')
@@ -1181,6 +1272,7 @@ struct AIChat {
         .clip(true)
       }
       .width('100%').constraintSize({ maxWidth: 760 }).height('100%')
+      .onDrop((event: DragEvent) => this.dropFiles(event))
       .padding({ left: 16, right: 16, bottom: 12 })
     }
     .title({ main: this.chatTitle || '新对话', sub: `与 ${this.personas[0].nickname} 聊天` }, {
