@@ -280,7 +280,7 @@ window.startReply = (turn, avatar) => {
 };
 
 // Draw in a 24 × 24 coordinate system centered on the nucleus.
-function drawReplyIcon(ctx, time, blend, colors) {
+function drawReplyIcon(ctx, time, spread, blend, colors) {
   const { sin, cos, PI } = Math;
   const mix = (a, b) => a + (b - a) * blend;
   function dot(x, y, radius, color, opacity) {
@@ -292,6 +292,13 @@ function drawReplyIcon(ctx, time, blend, colors) {
   }
   ctx.clearRect(-12, -12, 24, 24);
   colors.forEach((color, i) => {
+    // Expand each curve from the moving dot of the same color.
+    const pulse = (1 + cos(time * 5 - i * 1.25)) / 2;
+    const dx = (i - 1) * 7, dy = 1.5 - 3 * pulse;
+    if (spread < 1) {
+      dot(dx, dy, (1.6 + .9 * pulse) * (1 - spread), color, (.45 + .55 * pulse) * (1 - spread));
+    }
+    if (!spread) return;
     const angle = i * PI / 3 + time * .19;
     const c = cos(angle), s = sin(angle);
     const amplitude = 6 + 1.45 * sin(2.5 * time + i);
@@ -300,10 +307,11 @@ function drawReplyIcon(ctx, time, blend, colors) {
       const x = 10 * cos(2 * PI * u), y = 3.65 * sin(2 * PI * u);
       const v = 2 * u - 1;
       const wave = (1 - v * v) * sin(v * 5.5 - time * 4 + i * 1.15) * amplitude;
-      return [mix(x * c - y * s, 10 * v), mix(x * s + y * c, wave)];
+      return [dx * (1 - spread) + spread * mix(x * c - y * s, 10 * v),
+        dy * (1 - spread) + spread * mix(x * s + y * c, wave)];
     }
     ctx.strokeStyle = color;
-    ctx.globalAlpha = mix(.43, .95 - i * .18);
+    ctx.globalAlpha = spread * mix(.43, .95 - i * .18);
     ctx.lineWidth = mix(.72, 1.28);
     ctx.beginPath();
     for (let j = 0; j <= 80; j++) ctx.lineTo(...point(j / 80));
@@ -316,20 +324,20 @@ function drawReplyIcon(ctx, time, blend, colors) {
     for (let j = 16; j > 0; j--) {
       const u = head - j / 80;
       if (u < 0 && blend > 0) continue;
-      ctx.globalAlpha = (1 - j / 17) * (1 - blend);
+      ctx.globalAlpha = spread * (1 - j / 17) * (1 - blend);
       ctx.beginPath();
       ctx.moveTo(...point(u));
       ctx.lineTo(...point(u + 1 / 80));
       ctx.stroke();
     }
     const [x, y] = point(head);
-    const radius = (1.32 + .22 * sin(phase)) * (1 - blend);
+    const radius = spread * (1.32 + .22 * sin(phase)) * (1 - blend);
     dot(x, y, radius * 1.75, color, .13 * (1 - blend));
     dot(x, y, radius, color, 1 - blend);
     dot(x - .24, y - .32, radius * .32, 'white', .75 * (1 - blend));
   });
-  if (blend < 1) {
-    const radius = (1.65 + .22 * sin(3 * time)) * (1 - blend);
+  if (spread && blend < 1) {
+    const radius = spread * (1.65 + .22 * sin(3 * time)) * (1 - blend);
     dot(0, 0, radius * 1.6, colors[0], .12);
     dot(0, 0, radius, colors[0], 1);
     dot(-.35, -.4, radius * .35, colors[1], .9);
@@ -343,8 +351,15 @@ function replyStatus() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 96;
   canvas.setAttribute('aria-hidden', 'true');
-  const label = document.createElement('span');
-  status.append(canvas, label);
+  const labels = document.createElement('span');
+  labels.className = 'reply-labels';
+  const captions = ['准备中…', '思考中…', '生成中…'].map(text => {
+    const caption = document.createElement('span');
+    caption.textContent = text;
+    labels.append(caption);
+    return caption;
+  });
+  status.append(canvas, labels);
   const ctx = canvas.getContext('2d');
   ctx?.setTransform(4, 0, 0, 4, 48, 48);
   if (ctx) ctx.lineCap = 'round';
@@ -354,21 +369,28 @@ function replyStatus() {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const lightColors = ['#0040c0', '#039fcf', '#6254e4'];
   const darkColors = ['#a8c5ff', '#66dffe', '#b0a2ff'];
-  let progress, target, frame, previous, time = 0;
+  let expansion = 0, progress = 0, target, frame, previous, time = 0;
+  const ease = t => t * t * (3 - 2 * t);
   function paint(now) {
     if (!ctx || !status.isConnected) return;
     const dt = Math.min(.05, Math.max(0, (now - previous) / 1000));
     previous = now;
     time += dt;
-    const delta = target - progress;
-    progress += Math.sign(delta) * Math.min(Math.abs(delta), dt / .85);
-    const blend = progress * progress * (3 - 2 * progress);
-    drawReplyIcon(ctx, time, blend, dark.matches ? darkColors : lightColors);
+    // Keep expansion independent so a short thought can turn into a wave mid-transition.
+    expansion = Math.max(0, Math.min(1, expansion + (target === null ? -dt : dt) / .55));
+    if (target !== null) {
+      const delta = target - progress;
+      progress += Math.sign(delta) * Math.min(Math.abs(delta), dt / .85);
+    }
+    drawReplyIcon(ctx, time, ease(expansion), ease(progress), dark.matches ? darkColors : lightColors);
     if (!reduced.matches) frame = requestAnimationFrame(paint);
   }
   function refresh() {
     cancelAnimationFrame(frame);
-    if (reduced.matches) progress = target;
+    if (reduced.matches) {
+      expansion = target === null ? 0 : 1;
+      progress = target ?? 0;
+    }
     previous = performance.now();
     paint(previous);
   }
@@ -376,15 +398,16 @@ function replyStatus() {
   reduced.addEventListener('change', refresh);
   return {
     element: status,
-    update(thinking) {
-      const next = thinking ? 0 : 1;
+    update(turn) {
+      const next = turn.answer ? 1 : turn.reasoning ? 0 : null;
       if (target === next) return;
+      const initial = target === undefined;
       target = next;
-      label.textContent = thinking ? '思考中…' : '生成中…';
-      if (progress === undefined || reduced.matches) {
-        progress = target;
-        refresh();
-      }
+      const active = next === null ? 0 : next + 1;
+      captions.forEach((caption, i) => caption.setAttribute('aria-hidden', String(i !== active)));
+      if (initial && next !== null) expansion = 1;
+      if (initial || !expansion) progress = next ?? 0;
+      if (initial || reduced.matches) refresh();
     },
     stop() {
       cancelAnimationFrame(frame);
@@ -399,18 +422,16 @@ window.updateReply = turn => {
   const follow = atBottom();
   pending.panel = thinkingPanel(turn, pending.panel, true);
   if (pending.panel && !pending.panel.parentNode) pending.body.before(pending.panel);
-  if (!turn.answer) {
-    if (!pending.status) {
-      pending.status = replyStatus();
-      pending.body.replaceChildren(pending.status.element);
-      pending.text = '';
-    }
-    pending.status.update(turn.reasoning);
-  } else if (pending.text !== turn.answer) {
-    pending.status?.stop();
-    renderText(pending.body, turn.answer);
-    pending.status = undefined;
-    pending.text = turn.answer;
+  if (!pending.status) {
+    pending.status = replyStatus();
+    pending.body.after(pending.status.element);
+    pending.text = '';
+  }
+  pending.status.update(turn);
+  const answer = turn.answer || '';
+  if (pending.text !== answer) {
+    renderText(pending.body, answer);
+    pending.text = answer;
   }
   if (follow) window.scrollTo(0, document.documentElement.scrollHeight);
 };

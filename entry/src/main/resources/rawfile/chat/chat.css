@@ -108,12 +108,22 @@ button:active { background: #8882; }
   --shine: #43bafa;
 }
 .reply-status canvas { width: 24px; height: 24px; }
+.reply-labels { display: grid; white-space: nowrap; }
+.reply-labels > span { grid-area: 1 / 1; }
+.reply-labels > [aria-hidden="true"] { opacity: 0; user-select: none; }
 @media (prefers-color-scheme: dark) {
   .reply-status { --shine: #dcfbff; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .reply-labels > span {
+    transition: opacity .22s ease-in-out, transform .28s ease-out;
+  }
+  .reply-labels > [aria-hidden="true"] {
+    transform: translateY(.22em);
+    transition: opacity .16s ease-out, transform .22s ease-in;
+  }
   @supports (background-clip: text) or (-webkit-background-clip: text) {
-    .reply-status span {
+    .reply-labels > span {
       background: linear-gradient(105deg, var(--accent) 35%, var(--shine) 50%, var(--accent) 65%)
         100% 0 / 300% 100% no-repeat;
       -webkit-background-clip: text;
